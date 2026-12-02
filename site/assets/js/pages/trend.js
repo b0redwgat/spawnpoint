@@ -72,15 +72,15 @@ async function madeWhen(box, t) {
 }
 
 function verdict(t) {
-  const room = roomLabel(t.room).text;
-  const lines = [];
-  if (t.topShare > 0.6) lines.push(`${t.games[0].name} has ${pct(t.topShare)} of all players here, so you'd be competing with one giant. Make yours clearly different, not a copy.`);
-  else lines.push(`Players are spread out: the biggest game has ${pct(t.topShare)} of them, so a good new game can take a share.`);
-  if (t.newShare > 0.3) lines.push(`${pct(t.newShare)} of players are in games less than 4 months old. New games are winning here.`);
-  else if (t.newShare < 0.08) lines.push(`Almost all players are in older games (${pct(t.newShare)} in new ones). Hard to break in without a strong twist.`);
-  if (t.growth != null) lines.push(t.growth > 0.05 ? `Players are up ${growth(t.growth)} this week. It's growing.` : t.growth < -0.05 ? `Players are down ${growth(t.growth)} this week. It may be cooling off.` : 'Players are flat this week.');
-  if (t.likes != null) lines.push(`Typical like ratio is ${pct(t.likes)}${t.likes < 0.75 ? ', which is low. Players want a better version.' : '.'}`);
-  return { room, lines };
+  const rl = roomLabel(t);
+  const lines = [rl.why];
+  if (t.topShare > 0.6) lines.push(`${t.games[0].name} has ${pct(t.topShare)} of the players here.`);
+  else lines.push(`The biggest game has ${pct(t.topShare)} of the players, the rest are spread out.`);
+  if (t.newShare > 0.3) lines.push(`${pct(t.newShare)} of players are in games under 4 months old.`);
+  else if (t.newShare < 0.08) lines.push(`Only ${pct(t.newShare)} of players are in games under 4 months old. New games aren't getting much here.`);
+  if (t.growth != null) lines.push(t.growth > 0.05 ? `Players are up ${growth(t.growth)} this week.` : t.growth < -0.05 ? `Players are down ${growth(t.growth)} this week.` : 'Players are flat this week.');
+  if (t.likes != null) lines.push(`Typical like ratio is ${pct(t.likes)}${t.likes < 0.75 ? ', which is low. A better made version has a shot.' : '.'}`);
+  return { room: rl.text, lines };
 }
 
 export async function render(el, parts) {
@@ -90,7 +90,7 @@ export async function render(el, parts) {
   try { latest = await loadLatest(); } catch (e) { el.innerHTML = empty('Could not load Roblox data', e.message).s; return; }
   const t = findTrend(latest, key);
   if (!t) { el.innerHTML = empty('Trend not found', 'It may have dropped off the charts since you opened it.', html`<a class="btn" href="#/find">Back to Trend Finder</a>`).s; return; }
-  const rl = roomLabel(t.room);
+  const rl = roomLabel(t);
   const v = verdict(t);
   const earn = t.games.reduce((a, g) => a + estimate(g).usdMonth, 0);
   const g7 = t.games.some((g) => g.g7 != null);
@@ -111,7 +111,7 @@ export async function render(el, parts) {
     <div class="stats">
       ${statBox('Playing now', short(t.playing), `${t.breadth} games over 1K`, 'users')}
       ${statBox('This week', t.growth != null ? html`<span class="${t.growth >= 0 ? 'up' : 'down'}">${growth(t.growth)}</span>` : html`<span class="faint">—</span>`, t.growth != null ? (t.growthBasis < 7 ? `over ${t.growthBasis} days so far` : 'vs 7 days ago') : 'needs a week of history', 'trend')}
-      ${statBox('Room to join', html`<span class="${rl.cls}">${t.room}</span>`, rl.text, 'target')}
+      ${statBox('New rivals', html`<span class="${rl.cls}">${t.fresh}</span>`, `${rl.text} · studios with a 1K+ game under 2 months old`, 'target')}
       ${statBox('Top game share', pct(t.topShare), t.games[0].name, 'star')}
       ${statBox('In new games', pct(t.newShare), 'under 4 months old', 'spark')}
       ${statBox('Earnings (all games)', usd(earn) + '/mo', 'rough estimate', 'coin')}

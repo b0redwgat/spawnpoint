@@ -1,40 +1,80 @@
-import { html } from '../lib/util.js';
-import { liveGame } from '../lib/roblox.js';
-import { finder, pageHead, toast } from '../lib/ui.js';
-import { getObj, setObj, setSettings } from '../lib/store.js';
-import { renderGame } from './game.js';
+import { html, on } from '../lib/util.js';
+import { short, growth } from '../lib/format.js';
+import { liveGame, getGames } from '../lib/roblox.js';
+import { loadLatest } from '../lib/data.js';
+import { finder, pageHead, toast, img, icon } from '../lib/ui.js';
+import { myGames, addMine, removeMine, restoreMine, refreshMine } from '../lib/mine.js';
 
 export async function render(el) {
-  let cleanup = null;
-  // Each view gets a fresh box so click handlers never stack up.
-  const fresh = () => { cleanup?.(); cleanup = null; el.innerHTML = ''; const d = document.createElement('div'); el.appendChild(d); return d; };
+  let live = new Map();   // id -> players right now
+  let latest = null;
+  let alive = true;
 
-  const setup = () => {
-    const box = fresh();
-    box.innerHTML = html`${pageHead({ eyebrow: 'My Game', title: 'Which game is yours?', lede: 'Set it once and this page shows its players, growth and earnings, with links to Game Doctor and Front Page Test.', center: true })}
-      <div id="finder"></div>`.s;
-    finder(box.querySelector('#finder'), {
-      button: 'Set my game',
+  const draw = () => {
+    const list = myGames();
+    el.innerHTML = html`${pageHead({
+      eyebrow: 'My Games',
+      title: list.length ? 'My games' : 'Add your game',
+      lede: list.length ? 'Click a game for players over time, earnings and where it sits on the charts.' : 'Paste the link to a game you made, or type its name.',
+      center: !list.length,
+    })}
+      ${list.length ? html`<div class="mine-grid">${list.map(card)}</div>
+        <div class="mine-add"><h2 class="h3">Add another game</h2><div id="finder"></div></div>`
+        : html`<div id="finder"></div>`}`.s;
+
+    finder(el.querySelector('#finder'), {
+      button: 'Add it',
       onPick: async (id) => {
+        if (myGames().some((g) => g.id === id)) { toast("It's already on your list."); return; }
         try {
           const g = await liveGame(id);
-          setObj('mygame', { id: g.id, name: g.name, icon: g.icon, place: g.place, playing: g.playing });
-          setSettings({ myGame: g.id });
-          toast(`${g.name} is now your game.`);
-          show(g.id);
+          addMine(g);
+          live.set(g.id, g.playing);
+          toast(`Added ${g.name}`);
+          draw();
         } catch (e) { toast(e.message, { error: true }); }
       },
     });
   };
 
-  const show = async (id) => {
-    const box = fresh();
-    const res = await renderGame(box, id, { mine: true, onRetry: () => show(id), onChange: () => { setObj('mygame', null); setSettings({ myGame: null }); setup(); } });
-    // A newer view may have replaced this one while it loaded.
-    if (box.isConnected) cleanup = res; else res?.();
+  const card = (g) => {
+    const t = latest?.byId.get(g.id);
+    const playing = live.get(g.id) ?? t?.playing ?? g.playing;
+    const change = t?.g24 != null ? { v: t.g24, when: 'today' } : t?.g7 != null && t.g7d >= 2 ? { v: t.g7, when: 'this week' } : null;
+    return html`<div class="card mine-card">
+      <a class="mine-main" href="#/game/${g.id}">${img(g.icon, 'gicon')}
+        <span class="mine-text"><b>${g.name}</b>
+          <span>${playing == null ? 'Players unknown' : `${short(playing)} playing`}${change ? html` · <span class="${change.v >= 0 ? 'up' : 'down'}">${growth(change.v)} ${change.when}</span>` : ''}</span></span>
+        ${icon('arrow', 'width="16" height="16" class="faint"')}</a>
+      <div class="mine-acts">
+        <a class="btn sm ghost" href="#/doctor?id=${g.id}">${icon('doctor')} Game Doctor</a>
+        <a class="btn sm ghost" href="#/fpt?id=${g.id}">${icon('eye')} Front Page Test</a>
+        <button class="btn sm ghost danger" data-remove="${g.id}">${icon('x')} Remove</button>
+      </div>
+    </div>`;
   };
 
-  const mine = getObj('mygame', null);
-  if (mine?.id) await show(mine.id); else setup();
-  return () => cleanup?.();
+  on(el, 'click', '[data-remove]', (e, b) => {
+    const gone = removeMine(Number(b.dataset.remove));
+    if (!gone) return;
+    draw();
+    toast(`Removed ${gone.game.name}`, { action: { label: 'Undo', fn: () => { restoreMine(gone); if (alive) draw(); } } });
+  });
+
+  draw();
+
+  // Players right now, and growth from the hourly data, filled in once they arrive.
+  const ids = myGames().map((g) => g.id);
+  const [fresh, l] = await Promise.all([
+    ids.length ? getGames(ids).catch(() => []) : [],
+    loadLatest().catch(() => null),
+  ]);
+  if (!alive) return;
+  latest = l;
+  for (const g of fresh) { live.set(g.id, g.playing); refreshMine(g); }
+  // Only the cards, so a half-typed search in the add box stays put.
+  const grid = el.querySelector('.mine-grid');
+  if (grid) grid.innerHTML = html`${myGames().map(card)}`.s;
+
+  return () => { alive = false; };
 }

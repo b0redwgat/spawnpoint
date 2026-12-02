@@ -1,13 +1,14 @@
-﻿import { html, on, download, repoInfo } from '../lib/util.js';
+import { html, on, download, repoInfo } from '../lib/util.js';
 import { dateTime, int } from '../lib/format.js';
-import { getSettings, setSettings, defaults, getObj, setObj, exportAll, importAll, clearAll, icons as gallery } from '../lib/store.js';
+import { getSettings, setSettings, defaults, exportAll, importAll, clearAll, icons as gallery } from '../lib/store.js';
 import { loadLatest } from '../lib/data.js';
 import { icon, pageHead, toast, confirmBox, notice, img } from '../lib/ui.js';
+import { myGames } from '../lib/mine.js';
 
 export async function render(el) {
   const s = getSettings();
   const repo = repoInfo();
-  const mine = getObj('mygame', null);
+  const mine = myGames();
 
   el.innerHTML = html`${pageHead({ eyebrow: 'Settings', title: 'Settings', lede: 'Everything here is saved in this browser only. Nothing is sent anywhere except the picture AI you choose.' })}
     <div class="settings">
@@ -52,8 +53,8 @@ export async function render(el) {
       <section class="card set-sec">
         <div class="set-head"><h2 class="h3">You</h2></div>
         <div class="field"><label class="label" for="robloxUser">Roblox username</label><input class="input" id="robloxUser" data-s="robloxUser" placeholder="Used to add your avatar to icons" value="${s.robloxUser}" autocomplete="off"></div>
-        <div class="set-row" style="margin-top:16px"><div class="row" style="min-width:0">${mine ? html`${img(mine.icon)}<div style="min-width:0"><b>My game</b><div class="hint" style="margin:0">${mine.name}</div></div>` : html`<div><b>My game</b><div class="hint" style="margin:0">Not set</div></div>`}</div>
-          ${mine ? html`<button class="btn sm ghost" id="forget-game">Forget it</button>` : html`<a class="btn sm" href="#/mygame">Set it</a>`}</div>
+        <div class="set-row" style="margin-top:16px"><div class="row" style="min-width:0">${mine[0] ? img(mine[0].icon) : ''}<div style="min-width:0"><b>My games</b><div class="hint" style="margin:0">${mine.length ? mine.map((g) => g.name).join(', ') : 'None added yet'}</div></div></div>
+          <a class="btn sm" href="#/mygame">${mine.length ? 'Change' : 'Add one'}</a></div>
       </section>
 
       <section class="card set-sec">
@@ -105,7 +106,6 @@ export async function render(el) {
     saveT = setTimeout(() => toast('Saved', { ms: 1200 }), 600);
   });
 
-  $('#forget-game')?.addEventListener('click', () => { setObj('mygame', null); setSettings({ myGame: null }); toast('Forgotten'); location.reload(); });
 
   // ---- data status ----
   (async () => {

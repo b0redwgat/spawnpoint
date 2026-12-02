@@ -7,7 +7,7 @@ import { parseInput, resolveGame } from './lib/roblox.js';
 
 const NAV = [
   { label: 'Home', href: '#/', match: [''] },
-  { label: 'My Game', href: '#/mygame', match: ['mygame'] },
+  { label: 'My Games', href: '#/mygame', match: ['mygame'] },
   {
     label: 'Find', match: ['breakouts', 'find', 'trend', 'charts', 'game'], items: [
       { href: '#/breakouts', ic: 'rocket', title: 'Breakouts', text: 'New games pulling players, and copycat waves' },

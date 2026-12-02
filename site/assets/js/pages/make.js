@@ -1,7 +1,7 @@
 import { html, on, uid, clip } from '../lib/util.js';
 import { short, pct, growth, usd, age, likeRatio } from '../lib/format.js';
 import { loadLatest } from '../lib/data.js';
-import { allTrends, sortTrends, findTrend, roomLabel } from '../lib/trends.js';
+import { allTrends, sortTrends, findTrend, roomLabel, fastestLabel } from '../lib/trends.js';
 import { estimate } from '../lib/earnings.js';
 import { claudeBox, claudePrompt, hasMarkdown, LOST_FORMAT } from '../lib/claude.js';
 import { icon, img, loading, pageHead, notice, toast } from '../lib/ui.js';
@@ -75,7 +75,7 @@ function trendBrief(t) {
   const lines = [
     `Game type: "${t.label}"${t.alias ? ` (also "${t.alias}")` : ''}. ${t.count} games on the Roblox charts from ${t.creators} studios, ${short(t.playing)} players right now.`,
     t.growth != null ? `Players changed ${growth(t.growth)} over the last ${t.growthBasis || 7} days.` : `${pct(t.newShare)} of players are in games under 4 months old.`,
-    `The biggest game has ${pct(t.topShare)} of players. Room-to-join score: ${t.room}/100 (${roomLabel(t.room).text}).`,
+    `The biggest game has ${pct(t.topShare)} of players. Competition: ${roomLabel(t).text}. ${roomLabel(t).why}`,
     `Typical like ratio ${t.likes != null ? pct(t.likes) : 'unknown'}, typical server size ${t.server ?? 'unknown'}.`,
     'Top games in it right now:',
     ...t.games.slice(0, 8).map((g) => {
@@ -116,7 +116,7 @@ export async function render(el, parts, query) {
       <div class="card">
         <div class="spread wrap-ok" style="margin-bottom:14px;flex-wrap:wrap">
           <div class="step-label"><span class="mono accent">01</span> Pick a game type</div>
-          <div class="seg" id="tsort"><button data-s="fastest">Fastest</button><button data-s="open">Most room</button><button data-s="biggest">Biggest</button></div>
+          <div class="seg" id="tsort"><button data-s="fastest">Fastest</button><button data-s="open">Least competition</button><button data-s="biggest">Biggest</button></div>
         </div>
         <div class="option-grid" id="types">${loading('Loading trends…')}</div>
         <div class="option-grid" style="margin-top:10px">
@@ -169,7 +169,7 @@ export async function render(el, parts, query) {
     const picked = state.trendKey && findTrend(latest, state.trendKey);
     if (picked && !list.includes(picked)) list = [picked, ...list.slice(0, 10)];
     typesEl.innerHTML = html`${list.map((t) => {
-      const rl = roomLabel(t.room);
+      const rl = roomLabel(t);
       return html`<button class="option ${t.key === state.trendKey && !state.own ? 'on' : ''}" data-key="${t.key}">
         <span class="trend-icons">${t.games.slice(0, 3).map((g) => img(g.icon))}</span>
         <span style="min-width:0"><b>${t.label}</b><span>${short(t.playing)} playing · ${t.growth != null ? html`<span class="${t.growth >= 0 ? 'up' : 'down'}">${growth(t.growth)}</span>` : html`<span class="${rl.cls}">${rl.text}</span>`}</span></span>
@@ -179,7 +179,7 @@ export async function render(el, parts, query) {
 
   drawChoices();
   drawTypes();
-  loadLatest().then((l) => { latest = l; drawTypes(); }).catch((e) => {
+  loadLatest().then((l) => { latest = l; el.querySelector('#tsort [data-s="fastest"]').textContent = fastestLabel(l); drawTypes(); }).catch((e) => {
     typesEl.innerHTML = notice(`Could not load trends (${e.message}). You can still use your own idea.`, { kind: 'warn', ic: 'alert' }).s;
     state.own = true; drawTypes();
   });

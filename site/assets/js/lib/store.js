@@ -44,6 +44,9 @@ export function getObj(name, fallback = {}) {
 export function setObj(name, obj) {
   localStorage.setItem(KEY + name, JSON.stringify(obj));
 }
+export function removeKey(name) {
+  localStorage.removeItem(KEY + name);
+}
 
 // ---------- IndexedDB (icons are too big for localStorage) ----------
 

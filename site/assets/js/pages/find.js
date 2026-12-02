@@ -1,13 +1,13 @@
 import { html, on, debounce } from '../lib/util.js';
 import { short, pct } from '../lib/format.js';
 import { loadLatest, onStatus } from '../lib/data.js';
-import { allTrends, sortTrends, roomLabel, hasGrowth } from '../lib/trends.js';
+import { allTrends, sortTrends, roomLabel, hasGrowth, fastestLabel } from '../lib/trends.js';
 import { img, loading, pageHead, dataBadge, growthPill, roomMeter, notice, empty } from '../lib/ui.js';
 
 const MODES = [
   { id: 'biggest', label: 'Biggest' },
   { id: 'fastest', label: 'Fastest' },
-  { id: 'open', label: 'Open' },
+  { id: 'open', label: 'Least competition' },
 ];
 
 export async function render(el, parts, query) {
@@ -35,14 +35,16 @@ export async function render(el, parts, query) {
   el.querySelector('#badge').innerHTML = dataBadge(latest).s;
   const trends = allTrends(latest);
   const growthReady = hasGrowth(latest);
+  MODES.find((m) => m.id === 'fastest').label = fastestLabel(latest);
+  el.querySelector('#modes [data-mode="fastest"]').textContent = fastestLabel(latest);
 
   const draw = () => {
     el.querySelectorAll('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
     el.querySelectorAll('#kinds button').forEach((b) => b.classList.toggle('on', b.dataset.kind === kind));
     const explain = {
       biggest: 'Most players right now across every game of that type.',
-      fastest: growthReady ? 'Biggest player growth over the last week (weighted by players).' : 'Early signals until GitHub has a week of history: share of players in new games and on the Up-and-Coming and Trending charts.',
-      open: 'Room to join: no single game owns it, new games are pulling players, and several games are doing well.',
+      fastest: growthReady ? 'Biggest player growth over the last week (weighted by players).' : 'There isn\'t a week of history yet, so this shows the types where the most studios have a game under 2 months old at 1K+ playing.',
+      open: 'Fewest studios with a game under 2 months old already at 1K+ playing. 1 or 2 is room to join, 4+ is crowded, 8+ is packed. Hover a label for the count.',
     }[mode];
     el.querySelector('#explain').innerHTML = notice(html`<b>${MODES.find((m) => m.id === mode).label}.</b> ${explain}`).s;
 
@@ -51,15 +53,15 @@ export async function render(el, parts, query) {
     if (!list.length) { tableEl.innerHTML = empty('No trends match', filter ? 'Try a different filter.' : 'Not enough data yet.').s; return; }
 
     tableEl.innerHTML = html`<div class="table-wrap"><table class="t">
-      <thead><tr><th>#</th><th>Trend</th><th class="r">Playing now</th><th class="r">This week</th><th class="r hide-sm">Room to join</th></tr></thead>
+      <thead><tr><th>#</th><th>Trend</th><th class="r">Playing now</th>${growthReady ? html`<th class="r">This week</th>` : html`<th class="r" title="Share of its players in games under 4 months old">In new games</th>`}<th class="r hide-sm" title="Studios with a game under 2 months old at 1K+ playing">Competition</th></tr></thead>
       <tbody>${list.map((t, i) => html`<tr class="click" data-key="${t.key}">
         <td class="rank">${i + 1}</td>
         <td><div class="trend-name"><span class="trend-icons">${t.games.slice(0, 4).map((g) => img(g.icon))}</span>
           <span style="min-width:0"><span class="gname">${t.label}${t.alias ? html` <span class="faint" style="font-weight:500">/ ${t.alias}</span>` : ''}</span>
           <span class="gsub">${t.count} games · ${t.creators} studios · top: ${t.games[0].name}</span></span></div></td>
         <td class="r num"><b>${short(t.playing)}</b></td>
-        <td class="r">${t.growth != null ? growthPill(t.growth) : html`<span class="pill" title="Share of players in games under 4 months old">${pct(t.newShare)} new</span>`}</td>
-        <td class="r hide-sm">${roomMeter(t, roomLabel(t.room))}</td>
+        <td class="r">${t.growth != null ? growthPill(t.growth) : html`<span class="pill" title="Share of its players in games under 4 months old">${pct(t.newShare)}</span>`}</td>
+        <td class="r hide-sm">${roomMeter(t, roomLabel(t))}</td>
       </tr>`)}</tbody></table></div>`.s;
   };
 

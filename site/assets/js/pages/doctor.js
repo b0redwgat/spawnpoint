@@ -7,7 +7,7 @@ import { loadImage, features, standOut } from '../lib/analyze.js';
 import { scoreRing } from '../lib/charts.js';
 import { claudeBox, claudePrompt, hasMarkdown, LOST_FORMAT } from '../lib/claude.js';
 import { renderMarkdown } from '../lib/md.js';
-import { getObj } from '../lib/store.js';
+import { myGames } from '../lib/mine.js';
 import { icon, img, pageHead, finder, loading, notice, toast } from '../lib/ui.js';
 import { savePlan, planTitle } from './plan.js';
 
@@ -21,13 +21,13 @@ export async function render(el, parts, query) {
 
   function start() {
     const box = fresh();
-    const mine = getObj('mygame', null);
+    const mine = myGames().slice(0, 4);
     box.innerHTML = html`${pageHead({ eyebrow: 'Game Doctor', title: 'Why doesn’t my game have players?', lede: 'Paste a game. It gets compared with the games just above it in its genre, and the check costing it the most players goes on top.', center: true })}
       <div class="doctor-find"><div id="finder"></div>
-        ${mine ? html`<div style="text-align:center;margin-top:14px"><button class="btn ghost" id="mine">${img(mine.icon, 'gicon', '')} Check ${mine.name}</button></div>` : ''}
+        ${mine.length ? html`<div class="row wrap-ok" style="justify-content:center;flex-wrap:wrap;margin-top:14px">${mine.map((g) => html`<button class="btn ghost" data-mine="${g.id}">${img(g.icon, 'gicon', '')} Check ${g.name}</button>`)}</div>` : ''}
       </div>`.s;
     finder(box.querySelector('#finder'), { button: 'Check it', onPick: (id) => check(id) });
-    box.querySelector('#mine')?.addEventListener('click', () => check(mine.id));
+    box.querySelectorAll('[data-mine]').forEach((b) => b.addEventListener('click', () => check(Number(b.dataset.mine))));
   }
 
   async function check(id) {

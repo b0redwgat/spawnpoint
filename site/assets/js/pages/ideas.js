@@ -5,6 +5,7 @@ import { getSettings, setSettings } from '../lib/store.js';
 import { claudeBox, claudePrompt } from '../lib/claude.js';
 import { img, icon, loading, pageHead, dataBadge, empty, toast } from '../lib/ui.js';
 import * as I from '../lib/ideas.js';
+import { weakGames, reskinPrompt } from '../lib/weak.js';
 
 const GROUPS = [
   ['now', "You'd still be early", 'Copies made in the last week or two are getting players, or nobody has copied it yet.'],
@@ -36,6 +37,12 @@ export async function render(el) {
       <div class="wk-legend idea-legend"><span><i class="c"></i>Copies with 1K+ playing</span><span><i class="f"></i>Copies under 1K</span><span><b class="accent">▲</b> Hit came out</span></div>
       <div id="prog">${loading('Loading Roblox charts…')}</div>
       <div id="groups"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><div><h2 class="h2">Weak game, real demand</h2>
+        <p>Games with real players that players don't rate, and few others like them. The same game made properly, with a new skin, has a shot.</p></div></div>
+      <div id="weak"></div>
     </div>
 
     <div class="section">
@@ -141,6 +148,52 @@ export async function render(el) {
         drawGroups();
       });
   }
+
+  // ---------- weak games with real demand ----------
+  const weak = weakGames(latest).slice(0, 10);
+  const weakEl = $('#weak');
+  weakEl.innerHTML = weak.length
+    ? html`<div class="card flush">${weak.map((r) => {
+      const g = r.g;
+      const others = r.rivals ? `${r.rivals} similar game${r.rivals === 1 ? '' : 's'} at 1K+` : 'no similar game at 1K+';
+      const busy = r.crowd >= 4 ? ` · “${r.type}” games are crowded` : '';
+      return html`<div class="weak-item">
+        <div class="idea-row">
+          <a class="late-row" href="#/game/${g.id}">${img(g.icon)}<span class="late-name"><b>${g.name}</b>
+            <span class="faint">${short(g.playing)} playing · ${age(g.created)} old · ${others}${busy}</span></span></a>
+          <span class="weak-why">${r.reasons.map((x) => html`<span class="pill ${x.soft ? '' : 'warn'}" title="${x.tip}">${x.text}</span>`)}</span>
+          <button class="btn sm" type="button" data-reskin="${g.id}">${icon('copy')} Reskin it with Claude</button>
+        </div>
+        <div class="weak-ai" data-ai="${g.id}"></div>
+      </div>`;
+    })}</div>`.s
+    : html`<div class="card tight muted" style="font-size:14px">Nothing right now: every game on the charts with 2K+ playing is either well liked or has plenty of rivals.</div>`.s;
+
+  on(el, 'click', '[data-reskin]', (e, b) => {
+    const r = weak.find((x) => String(x.g.id) === b.dataset.reskin);
+    const slot = weakEl.querySelector(`[data-ai="${b.dataset.reskin}"]`);
+    if (!r || !slot) return;
+    if (slot.innerHTML) { slot.innerHTML = ''; return; }
+    const box = claudeBox(slot, {
+      prompt: claudePrompt('You help a solo Roblox developer reskin games. You know what kids on Roblox click on. Plain words, no hype.', reskinPrompt(r)),
+      sub: `Paste it into a new Claude chat. It has ${I.clean(r.g.name) || r.g.name}'s numbers and description in it.`,
+      paste: {
+        label: "Paste Claude's reskins here to check them",
+        placeholder: 'Name | theme and what you do | why it beats the original',
+        hint: 'Use the copy button on the code block, or on the whole reply. Each one gets checked below.',
+        button: 'Check these',
+        minLength: 10,
+        onPaste: (text) => {
+          const ideas = I.parseAiIdeas(text);
+          if (!ideas.length) return 'No reskins found in that. Each one needs its own line, like: Name | theme | why.';
+          for (const idea of ideas.slice().reverse()) addResult(idea, { top: true });
+          box.querySelector('textarea').value = '';
+          toast(`Checking ${ideas.length} reskin${ideas.length === 1 ? '' : 's'}`);
+          checkedEl.firstElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        },
+      },
+    });
+  });
 
   // ---------- section 2: mixes ----------
   const mixList = I.mixes(latest, themes, formats, 8);

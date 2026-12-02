@@ -5,7 +5,7 @@ import { loadLatest, getHistory, seriesPoints, addSample, getSamples } from '../
 import { estimate } from '../lib/earnings.js';
 import { lineChart } from '../lib/charts.js';
 import { icon, img, loading, empty, statBox, toast, notice } from '../lib/ui.js';
-import { getObj, setObj, setSettings } from '../lib/store.js';
+import { isMine as onMyList, addMine, removeMine, restoreMine, refreshMine } from '../lib/mine.js';
 
 export async function render(el, parts) {
   const id = Number(parts[0]);
@@ -13,17 +13,18 @@ export async function render(el, parts) {
   return renderGame(el, id);
 }
 
-export async function renderGame(el, id, { mine = false, onChange, onRetry } = {}) {
+export async function renderGame(el, id) {
   el.innerHTML = loading('Loading game…').s;
   let g;
   const latestP = loadLatest().catch(() => null);
   try { g = await liveGame(id); } catch (e) {
-    // My Game must never get stuck on a game that was deleted or made private.
-    el.innerHTML = empty('Could not load that game', e.message, onChange
-      ? html`<div class="row" style="justify-content:center;flex-wrap:wrap">${onRetry ? html`<button class="btn" id="g-retry">Try again</button>` : ''}<button class="btn primary" id="g-change">Pick another game</button></div>`
-      : html`<a class="btn" href="#/">Go home</a>`).s;
-    el.querySelector('#g-change')?.addEventListener('click', () => onChange());
-    el.querySelector('#g-retry')?.addEventListener('click', () => onRetry());
+    // A deleted or private game on My Games has to be removable from here.
+    const listed = onMyList(id);
+    el.innerHTML = empty('Could not load that game', e.message, html`<div class="row" style="justify-content:center;flex-wrap:wrap">
+      <button class="btn" id="g-retry">Try again</button>
+      ${listed ? html`<button class="btn danger" id="g-remove">Remove from my games</button>` : html`<a class="btn" href="#/">Go home</a>`}</div>`).s;
+    el.querySelector('#g-retry').addEventListener('click', () => renderGame(el, id));
+    el.querySelector('#g-remove')?.addEventListener('click', () => { removeMine(id); toast('Removed'); location.hash = '#/mygame'; });
     return;
   }
   const latest = await Promise.race([latestP, new Promise((r) => setTimeout(() => r(null), 6000))]);
@@ -31,7 +32,7 @@ export async function renderGame(el, id, { mine = false, onChange, onRetry } = {
   if (tracked) Object.assign(g, { g24: tracked.g24, g7: tracked.g7, g7d: tracked.g7d, spark: tracked.spark, peak7: tracked.peak7, ranks: tracked.ranks });
   addSample(id, g.playing);
 
-  const isMine = mine || getObj('mygame', null)?.id === id;
+  let isMine = onMyList(id);
   const e = estimate(g);
   const lr = likeRatio(g);
   const ranks = Object.entries(g.ranks || {}).map(([sid, r]) => ({ s: latest?.sortById.get(sid), r })).filter((x) => x.s).sort((a, b) => a.r - b.r);
@@ -41,7 +42,7 @@ export async function renderGame(el, id, { mine = false, onChange, onRetry } = {
     <div class="game-head">
       ${img(g.icon, 'gicon xl', g.name)}
       <div class="grow">
-        <div class="eyebrow">${isMine ? 'My game' : (g.g2 || g.g1 || 'Roblox game')}</div>
+        <div class="eyebrow" id="g-eyebrow">${isMine ? 'My game' : (g.g2 || g.g1 || 'Roblox game')}</div>
         <h1 class="h1" style="font-size:clamp(28px,4vw,42px)">${g.name}</h1>
         <div class="row wrap-ok muted" style="margin-top:10px;font-size:14px;flex-wrap:wrap">
           <span>by <b style="color:var(--text)">${g.creator?.name || 'unknown'}</b>${g.creator?.verified ? html` <span class="accent" title="Verified" style="display:inline-flex;vertical-align:-2px">${icon('check', 'width="14" height="14"')}</span>` : ''}</span>
@@ -50,9 +51,7 @@ export async function renderGame(el, id, { mine = false, onChange, onRetry } = {
         </div>
         <div class="row wrap-ok" style="margin-top:16px;flex-wrap:wrap">
           <a class="btn primary" href="${gameUrl(g)}" target="_blank" rel="noopener">Open on Roblox ${icon('ext')}</a>
-          ${isMine ? html`<a class="btn" href="${dashboardUrl(g)}" target="_blank" rel="noopener">Creator Dashboard ${icon('ext')}</a>
-              <button class="btn ghost" data-act="change">Change game</button>`
-            : html`<button class="btn" data-act="mine">${icon('star')} This is my game</button>`}
+          <span class="row" id="g-mine" style="gap:8px">${mineButtons(g, isMine)}</span>
           <a class="btn ghost" href="#/doctor?id=${g.id}">${icon('doctor')} Game Doctor</a>
           <a class="btn ghost" href="#/fpt?id=${g.id}">${icon('eye')} Front Page Test</a>
         </div>
@@ -152,6 +151,7 @@ export async function renderGame(el, id, { mine = false, onChange, onRetry } = {
   // ---- live refresh ----
   // One small request a minute, and none while the tab is hidden.
   const timer = setInterval(async () => {
+    if (!el.isConnected) { clearInterval(timer); return; } // left the page after a "Try again"
     if (document.hidden) return;
     try {
       const [fresh] = await getGames([id]);
@@ -180,20 +180,35 @@ export async function renderGame(el, id, { mine = false, onChange, onRetry } = {
   // ---- actions ----
   on(el, 'click', '[data-act]', async (ev, b) => {
     const act = b.dataset.act;
-    if (act === 'mine') {
-      setObj('mygame', { id: g.id, name: g.name, icon: g.icon, place: g.place, playing: g.playing });
-      setSettings({ myGame: g.id });
-      toast(`${g.name} is now your game.`);
-      location.hash = '#/mygame';
-    } else if (act === 'change') {
-      onChange?.();
+    // Adding or removing stays on this page and can be undone, so a misclick costs nothing.
+    const paintMine = () => {
+      el.querySelector('#g-mine').innerHTML = mineButtons(g, isMine).s;
+      el.querySelector('#g-eyebrow').textContent = isMine ? 'My game' : (g.g2 || g.g1 || 'Roblox game');
+    };
+    if (act === 'add') {
+      addMine(g);
+      isMine = true;
+      paintMine();
+      toast(`Added ${g.name} to My Games`, { action: { label: 'Undo', fn: () => { removeMine(g.id); isMine = false; if (el.isConnected) paintMine(); } } });
+    } else if (act === 'remove') {
+      const gone = removeMine(g.id);
+      isMine = false;
+      paintMine();
+      if (gone) toast(`Removed ${g.name} from My Games`, { action: { label: 'Undo', fn: () => { restoreMine(gone); isMine = true; if (el.isConnected) paintMine(); } } });
     } else if (act === 'copy-id') {
       await copyText(String(g.id));
       toast('Copied');
     }
   });
 
-  if (isMine) setObj('mygame', { id: g.id, name: g.name, icon: g.icon, place: g.place, playing: g.playing });
+  if (isMine) refreshMine(g);
 
   return () => { clearInterval(timer); chartCleanup?.(); };
+}
+
+function mineButtons(g, mine) {
+  return mine
+    ? html`<a class="btn" href="${dashboardUrl(g)}" target="_blank" rel="noopener">Creator Dashboard ${icon('ext')}</a>
+        <button class="btn ghost" data-act="remove">Remove from my games</button>`
+    : html`<button class="btn" data-act="add">${icon('plus')} Add to my games</button>`;
 }

@@ -3,7 +3,8 @@ import { short, pct, likeRatio } from '../lib/format.js';
 import { loadLatest, sortGames } from '../lib/data.js';
 import { allTrends } from '../lib/trends.js';
 import { resolveGame, liveGame, getThumbs, getIcons } from '../lib/roblox.js';
-import { icons as gallery, getObj } from '../lib/store.js';
+import { icons as gallery } from '../lib/store.js';
+import { myGames } from '../lib/mine.js';
 import { loadImage, features, standOut, tipsFor } from '../lib/analyze.js';
 import { scoreRing } from '../lib/charts.js';
 import { icon, pageHead, loading, notice, toast, modal, PLACEHOLDER } from '../lib/ui.js';
@@ -38,7 +39,7 @@ export async function render(el, parts, query) {
           <div class="row wrap-ok" style="flex-wrap:wrap;margin-top:10px">
             <button class="btn sm" id="pick-mine">${icon('image')} My icons</button>
             <button class="btn sm" id="pick-game">${icon('game')} From a game</button>
-            ${getObj('mygame', null) ? html`<button class="btn sm" id="pick-my-game">${icon('star')} My game</button>` : ''}
+            ${myGames().slice(0, 3).map((g) => html`<button class="btn sm" data-mygame="${g.id}" title="${g.name}">${icon('star')} ${g.name.length > 18 ? g.name.slice(0, 17) + '…' : g.name}</button>`)}
           </div>
           <form id="game-form" class="hide" style="margin-top:10px"><div class="row"><input class="input" name="q" placeholder="Game link, ID or name" autocomplete="off" style="height:36px"><button class="btn sm primary">Use</button></div><div id="game-results"></div></form>
           <label class="label" for="tname" style="margin-top:14px">Name on the tile</label>
@@ -181,7 +182,7 @@ export async function render(el, parts, query) {
     } catch (err) { out.innerHTML = html`<p class="down" style="font-size:13px">${err.message}</p>`.s; }
   });
   on(gameForm, 'click', '[data-gid]', (e, d) => { $('#game-results').innerHTML = ''; gameForm.classList.add('hide'); fromGame(Number(d.dataset.gid)); });
-  $('#pick-my-game')?.addEventListener('click', () => fromGame(getObj('mygame').id));
+  el.querySelectorAll('[data-mygame]').forEach((b) => b.addEventListener('click', () => fromGame(Number(b.dataset.mygame))));
 
   // ---------- controls ----------
   function drawControls() {

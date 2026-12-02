@@ -90,13 +90,29 @@ export function notice(text, { kind = '', ic = 'info' } = {}) {
   return html`<div class="notice ${kind}">${icon(ic)}<div>${text}</div></div>`;
 }
 
-export function toast(msg, { error = false, ms = 3200 } = {}) {
+/** action: { label, fn } adds a button (like Undo) that closes the toast when clicked. */
+export function toast(msg, { error = false, ms, action } = {}) {
   const box = document.getElementById('toasts');
   const t = document.createElement('div');
-  t.className = 'toast' + (error ? ' err' : '');
-  t.textContent = msg;
+  t.className = 'toast' + (error ? ' err' : '') + (action ? ' has-act' : '');
+  const text = document.createElement('span');
+  text.textContent = msg;
+  t.appendChild(text);
+  const close = () => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 300); };
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-act';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { action.fn(); clearTimeout(timer); t.remove(); });
+    t.appendChild(b);
+  }
   box.appendChild(t);
-  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 300); }, ms);
+  const wait = ms ?? (action ? 8000 : 3200);
+  let timer = setTimeout(close, wait);
+  // Stays up while the mouse is on it, so there's time to hit Undo.
+  t.addEventListener('mouseenter', () => clearTimeout(timer));
+  t.addEventListener('mouseleave', () => { clearTimeout(timer); timer = setTimeout(close, 2500); });
 }
 
 export function modal(content, { onClose } = {}) {
@@ -174,5 +190,5 @@ export function statBox(label, value, sub = '', ic = '') {
 }
 
 export function roomMeter(t, label) {
-  return html`<span class="room"><span class="${label.cls}" style="font-size:13px;font-weight:600">${label.text}</span><span class="meter ${label.cls}"><i style="width:${Math.max(6, t.room)}%"></i></span></span>`;
+  return html`<span class="room" title="${label.why || ''}"><span class="${label.cls}" style="font-size:13px;font-weight:600">${label.text}</span><span class="meter ${label.cls}"><i style="width:${Math.max(6, t.room)}%"></i></span></span>`;
 }

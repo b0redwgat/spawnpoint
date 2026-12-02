@@ -5,6 +5,7 @@
 // Roblox data. Claude only writes extra ideas, and those get the same checks.
 
 import { daysSince, short } from './format.js';
+import { clean, norm, stem } from './names.js';
 import { waves, breakouts } from './breakouts.js';
 import { search, getGames } from './roblox.js';
 
@@ -18,28 +19,9 @@ export const daysOld = (g) => daysSince(g?.created);
 
 // ---------- names ----------
 
-const BRACKETS = /\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|【[^】]*】/g;
-
-/** Name without tags, emoji or "| update notes". */
-export function clean(name) {
-  return String(name || '')
-    .replace(BRACKETS, ' ')
-    .split(/\s[|•–—-]\s|:\s/)[0]
-    .replace(/[^\p{L}\p{N}'’+& ]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-export const norm = (s) => clean(s).toLowerCase().replace(/['’]/g, '');
+export { clean, norm, stem };
 
 const SMALL = new Set('a an the of for to in on at and or with my your our is are be it this that from by game games roblox new vs'.split(' '));
-
-/** Word stem that matches singular and plural ("bunny" / "bunnies" both give "bunny"). */
-export function stem(w) {
-  w = w.toLowerCase().replace(/['’]/g, '');
-  if (w.length > 4 && /(xes|ches|shes|sses|zes|oes)$/.test(w)) w = w.slice(0, -2);
-  else if (w.length > 3 && w.endsWith('s') && !/(ss|us|is)$/.test(w)) w = w.slice(0, -1);
-  return w.replace(/ie$/, 'y');
-}
 
 /** The words that matter in a name, as stems. */
 export function sig(name) {
@@ -223,12 +205,13 @@ function hotVerbs(latest, f, cls) {
   return [...heat.entries()].sort((a, b) => b[1] - a[1]).map(([v]) => v);
 }
 
-/** Hits worth checking: copycat waves on the charts, plus fresh breakouts nobody has copied yet. */
+/** Hits worth checking: copycat waves on the charts, plus new hits nobody has copied yet. */
 export function candidates(latest) {
-  const ws = waves(latest).filter((w) => w.hit.playing >= 3000);
+  const ws = waves(latest).filter((w) => w.top.playing >= 3000);
   const taken = new Set(ws.flatMap((w) => [w.hit.id, ...w.copies.map((c) => c.id)]));
+  // A copy isn't a new idea to copy: it's part of its original's wave.
   const fresh = breakouts(latest, { maxAge: 45, minPlaying: 5000 })
-    .filter((r) => !r.late && !taken.has(r.g.id))
+    .filter((r) => !r.late && !r.copy && !taken.has(r.g.id))
     .sort((a, b) => b.g.playing - a.g.playing)
     .slice(0, 8);
   const out = [
