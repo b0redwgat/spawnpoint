@@ -584,6 +584,22 @@ footer.foot nav { display: flex; gap: 18px; flex-wrap: wrap; }
 .own-opt { border-style: dashed; }
 .gen-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .gen-bar .spinner { margin: 0; }
+.claude-box { padding: 20px 22px; }
+.claude-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.claude-ic { width: 38px; height: 38px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); display: grid; place-items: center; flex: none; }
+.claude-ic svg { width: 19px; height: 19px; }
+.claude-msg { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
+.claude-msg span { font-size: 14px; color: var(--muted); }
+.claude-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.claude-acts svg { width: 15px; height: 15px; }
+.claude-prompt { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.claude-prompt summary { cursor: pointer; font-size: 13.5px; color: var(--muted); width: fit-content; }
+.claude-prompt summary:hover { color: var(--text); }
+.claude-prompt pre { margin: 10px 0 0; max-height: 320px; overflow: auto; background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--muted); }
+.claude-paste { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
+.claude-paste .textarea { min-height: 140px; font: 13px/1.5 var(--mono); }
+.claude-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin-top: 10px; }
+.claude-foot .hint { margin: 0; flex: 1; min-width: 200px; }
 .plan-card { padding: 28px 32px; }
 .plan-progress { margin-bottom: 16px; }
 .plans-grid { align-items: stretch; }
@@ -754,7 +770,9 @@ a.idea-check:hover { filter: brightness(1.1); }
   .game-head > div:not(.health) { flex: 1 1 200px !important; min-width: 0; }
   .doctor-head .health { display: flex; align-items: center; gap: 12px; }
   .doctor-head .health .score-ring { width: 72px; height: 72px; }
-  .plan-card { padding: 18px; }
+  .plan-card, .claude-box { padding: 18px; }
+  .claude-acts { width: 100%; }
+  .claude-acts .btn { flex: 1; justify-content: center; }
   .doctor-rivals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .check-row { grid-template-columns: 28px 1fr; }
   .check-row .vals { grid-column: 2; text-align: left; }

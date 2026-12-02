@@ -5,7 +5,7 @@ import { allTrends } from '../lib/trends.js';
 import { liveGame, getThumbs, getPasses, getBadgeCount, gameUrl } from '../lib/roblox.js';
 import { loadImage, features, standOut } from '../lib/analyze.js';
 import { scoreRing } from '../lib/charts.js';
-import { chat, providerName, statusText } from '../lib/ai.js';
+import { claudeBox, claudePrompt, hasMarkdown, LOST_FORMAT } from '../lib/claude.js';
 import { renderMarkdown } from '../lib/md.js';
 import { getObj } from '../lib/store.js';
 import { icon, img, pageHead, finder, loading, notice, toast } from '../lib/ui.js';
@@ -259,7 +259,7 @@ export async function render(el, parts, query) {
           ${fix.steps.length ? html`<ol class="fix-steps">${fix.steps.map((s) => html`<li>${s}</li>`)}</ol>` : ''}
           <div class="row wrap-ok" style="flex-wrap:wrap;margin-top:${fix.steps.length ? 16 : 0}px">
             ${fix.actions.map(([href, ic, label], i) => html`<a class="btn ${i ? '' : 'primary'}" href="${href}">${icon(ic)} ${label}</a>`)}
-            <button class="btn ${fix.actions.length ? 'ghost' : 'primary'}" id="ai-plan">${icon('spark')} Make a full fix plan</button>
+            <button class="btn ${fix.actions.length ? 'ghost' : 'primary'}" id="ai-plan">${icon('copy')} Fix plan prompt for Claude</button>
           </div>
         </div>
       </div>
@@ -300,22 +300,14 @@ export async function render(el, parts, query) {
       <div id="plan-out"></div>`.s;
 
     box.querySelector('#again').addEventListener('click', () => { history.replaceState(null, '', '#/doctor'); start(); });
-    box.querySelector('#ai-plan').addEventListener('click', (e) => makePlan(box, g, rivals, checks, e.currentTarget));
+    box.querySelector('#ai-plan').addEventListener('click', () => makePlan(box, g, rivals, checks));
   }
 
-  // ---------- AI fix plan ----------
-  async function makePlan(box, g, rivals, checks, btn) {
-    btn.disabled = true;
+  // ---------- fix plan, written by Claude ----------
+  function makePlan(box, g, rivals, checks) {
     const out = box.querySelector('#plan-out');
-    out.innerHTML = html`<div class="card section plan-card"><div class="spread gen-bar"><span class="row"><span class="spinner" style="width:18px;height:18px;margin:0"></span> <span id="pstatus">Writing your fix plan with ${providerName()}…</span></span><button class="btn sm ghost" id="pstop">${icon('stop')} Stop</button></div><div class="md typing" id="pmd"></div></div>`.s;
-    out.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const ac = ctrl = new AbortController();
-    out.querySelector('#pstop').addEventListener('click', () => ac.abort());
-    const mdBox = out.querySelector('#pmd');
-    let raf = 0, text = '';
-    const paint = () => { raf = 0; mdBox.innerHTML = renderMarkdown(text); };
     const facts = [
-      `Game: ${g.name} (genre: ${g.g2 || g.g1 || 'unknown'})`,
+      `Game: ${g.name} (genre: ${g.g2 || g.g1 || 'unknown'}) ${gameUrl(g)}`,
       `Playing now: ${g.playing}, visits: ${g.visits}, likes: ${likeRatio(g) == null ? 'n/a' : pct(likeRatio(g))} from ${g.up + g.down} votes`,
       `Last updated: ${ago(g.updated)}, created: ${ago(g.created)}, max players: ${g.maxPlayers}`,
       `Description: ${clip(g.desc, 600) || '(empty)'}`,
@@ -326,32 +318,31 @@ export async function render(el, parts, query) {
       'Rival games doing better in the same genre:',
       ...rivals.map((r) => `- ${r.name}: ${r.playing} playing, likes ${likeRatio(r) == null ? 'n/a' : pct(likeRatio(r))}, updated ${ago(r.updated)}, made ${ago(r.created)}. ${clip(String(r.desc || '').replace(/\s+/g, ' '), 160)}`),
     ].join('\n');
-    try {
-      text = await chat([
-        { role: 'system', content: 'You are a Roblox growth expert who helps small developers get players. Write in plain, friendly English with short sentences. No hype, no filler. Be specific to this game and genre. Use Markdown.' },
-        { role: 'user', content: `${facts}\n\nWrite a fix plan for this game. Use exactly these sections:\n# Fix plan: ${g.name}\nOne sentence on the main reason it is not getting players.\n## The biggest problem\n## Fix this week\n(5 to 8 "- [ ] " steps, most important first)\n## Next 30 days\n(4 to 6 "- [ ] " steps)\n## Icon and thumbnail ideas\n(3 concrete ideas that would stand out next to the rivals)\n## Update ideas\n(3 updates that fit the genre and bring players back)\n## What to watch\n(the numbers to check each week and what good looks like)` },
-      ], {
-        signal: ac.signal,
-        onToken: (d, full) => { text = full; if (!raf) raf = requestAnimationFrame(paint); },
-        onStatus: (st) => { const p = out.querySelector('#pstatus'); if (p) p.textContent = `Writing your fix plan with ${providerName()} · ${statusText(st)}`; },
-      });
-    } catch (e) {
-      if (e.name === 'AbortError' && text.length > 200) { /* keep what was written */ }
-      else {
-        out.innerHTML = notice(e.name === 'AbortError' ? 'Stopped.' : e.message, { kind: 'warn', ic: 'alert' }).s;
-        btn.disabled = false;
-        return;
-      }
-    }
-    cancelAnimationFrame(raf);
-    text = text.replace(/\[x\]/gi, '[ ]');
-    const plan = { id: uid(), created: Date.now(), updated: Date.now(), source: 'doctor', gameId: g.id, trendLabel: g.name, title: planTitle(text, `Fix plan: ${g.name}`), md: text, checked: [], iconIdea: g.name };
-    savePlan(plan);
-    out.querySelector('.gen-bar').innerHTML = html`<span class="row up">${icon('check')} Saved to My plans</span><a class="btn sm primary" href="#/plan/${plan.id}">Open plan ${icon('arrow')}</a>`.s;
-    mdBox.classList.remove('typing');
-    mdBox.innerHTML = renderMarkdown(text);
-    toast('Fix plan saved');
-    btn.disabled = false;
+    const prompt = claudePrompt(
+      'You are a Roblox growth expert who helps small developers get players. Write in plain, friendly English with short sentences. No hype, no filler. Be specific to this game and its genre, and use the numbers below.',
+      facts,
+      `Write a fix plan for this game in Markdown. Use exactly these sections:\n# Fix plan: ${g.name}\nOne sentence on the main reason it is not getting players.\n## The biggest problem\n## Fix this week\n(5 to 8 "- [ ] " steps, most important first)\n## Next 30 days\n(4 to 6 "- [ ] " steps)\n## Icon and thumbnail ideas\n(3 concrete ideas that would stand out next to the rivals)\n## Update ideas\n(3 updates that fit the genre and bring players back)\n## What to watch\n(the numbers to check each week and what good looks like)`,
+    );
+    out.innerHTML = '<div class="section"></div>';
+    claudeBox(out.firstChild, {
+      prompt,
+      sub: "Paste it into a new Claude chat. It has this game's numbers, every check above and the rival games in it.",
+      paste: {
+        label: "Paste Claude's answer here to save it to My plans",
+        placeholder: `# Fix plan: ${g.name}\n…`,
+        button: 'Save fix plan',
+        minLength: 200,
+        onPaste: (pasted) => {
+          if (!hasMarkdown(pasted)) return LOST_FORMAT;
+          const text = pasted.replace(/^(\s*([-*+]|\d+[.)])\s+)\[[xX]\]/gm, '$1[ ]');
+          const plan = { id: uid(), created: Date.now(), updated: Date.now(), source: 'doctor', gameId: g.id, trendLabel: g.name, title: planTitle(text, `Fix plan: ${g.name}`), md: text, checked: [], iconIdea: g.name };
+          savePlan(plan);
+          out.innerHTML = html`<div class="card section plan-card"><div class="spread gen-bar"><span class="row up">${icon('check')} Saved to My plans</span><a class="btn sm primary" href="#/plan/${plan.id}">Open plan ${icon('arrow')}</a></div><div class="md">${raw(renderMarkdown(text))}</div></div>`.s;
+          toast('Fix plan saved');
+        },
+      },
+    });
+    out.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   const id = Number(query.get('id'));

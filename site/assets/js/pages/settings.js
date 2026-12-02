@@ -2,7 +2,6 @@
 import { dateTime, int } from '../lib/format.js';
 import { getSettings, setSettings, defaults, getObj, setObj, exportAll, importAll, clearAll, icons as gallery } from '../lib/store.js';
 import { loadLatest } from '../lib/data.js';
-import { chat, statusText } from '../lib/ai.js';
 import { icon, pageHead, toast, confirmBox, notice, img } from '../lib/ui.js';
 
 export async function render(el) {
@@ -10,7 +9,7 @@ export async function render(el) {
   const repo = repoInfo();
   const mine = getObj('mygame', null);
 
-  el.innerHTML = html`${pageHead({ eyebrow: 'Settings', title: 'Settings', lede: 'Everything here is saved in this browser only. Nothing is sent anywhere except the AI service you choose.' })}
+  el.innerHTML = html`${pageHead({ eyebrow: 'Settings', title: 'Settings', lede: 'Everything here is saved in this browser only. Nothing is sent anywhere except the picture AI you choose.' })}
     <div class="settings">
       <section class="card set-sec">
         <div class="set-head"><h2 class="h3">Look</h2></div>
@@ -19,25 +18,7 @@ export async function render(el) {
       </section>
 
       <section class="card set-sec">
-        <div class="set-head"><h2 class="h3">AI for writing</h2><p class="muted">Used by Game Builder and Game Doctor plans.</p></div>
-        <div class="seg seg-full" id="tp"><button data-v="horde">AI Horde (free)</button><button data-v="pollinations">Pollinations</button><button data-v="custom">My own API</button></div>
-        <div id="tp-horde" class="hint">Free with no sign-up. It runs on volunteer computers, so a plan takes about 20 to 90 seconds. It uses the same optional Horde key as pictures below.</div>
-        <div id="tp-pollinations" class="stack" style="gap:10px;margin-top:14px">
-          <p class="muted" style="margin:0;font-size:14px">Faster and it types as it goes. It needs a free key from <a href="https://enter.pollinations.ai" target="_blank" rel="noopener">enter.pollinations.ai</a>. The same key works for pictures. Without a key, AI Horde is used.</p>
-          <div class="field"><label class="label" for="pollinationsKeyText">Pollinations key</label><input class="input" id="pollinationsKeyText" data-s="pollinationsKey" type="password" autocomplete="off" value="${s.pollinationsKey}"></div>
-        </div>
-        <div id="tp-custom" class="stack" style="gap:12px;margin-top:14px">
-          <div class="field"><label class="label" for="customBase">API base URL</label><input class="input" id="customBase" data-s="customBase" placeholder="https://api.openai.com/v1" value="${s.customBase}"><div class="hint">Any OpenAI-compatible API: OpenAI, OpenRouter, Groq, a local LM Studio or Ollama server…</div></div>
-          <div class="grid g2" style="gap:12px">
-            <div class="field"><label class="label" for="customKey">API key</label><input class="input" id="customKey" data-s="customKey" type="password" autocomplete="off" placeholder="sk-…" value="${s.customKey}"></div>
-            <div class="field"><label class="label" for="customModel">Model</label><input class="input" id="customModel" data-s="customModel" placeholder="gpt-4o-mini" value="${s.customModel}"></div>
-          </div>
-        </div>
-        <div class="row" style="margin-top:14px"><button class="btn sm" id="test-ai">${icon('spark')} Test it</button><span class="hint" id="test-out" style="margin:0"></span></div>
-      </section>
-
-      <section class="card set-sec">
-        <div class="set-head"><h2 class="h3">AI for pictures</h2><p class="muted">Used by the Icon Maker.</p></div>
+        <div class="set-head"><h2 class="h3">AI for pictures</h2><p class="muted">Used by the Icon Maker. Plans and game ideas are written by your own Claude: those pages copy a prompt for you to paste into <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai</a>.</p></div>
         <div class="seg seg-full" id="ip"><button data-v="horde">AI Horde (free)</button><button data-v="pollinations">Pollinations</button><button data-v="custom">My own API</button></div>
         <div id="ip-horde" class="stack" style="gap:10px;margin-top:14px">
           <p class="muted" style="margin:0;font-size:14px">A free network of volunteer computers. Without a key you wait in line, usually 1 to 5 minutes. A free key moves you up the line.</p>
@@ -97,9 +78,7 @@ export async function render(el) {
   const drawSeg = () => {
     const st = getSettings();
     el.querySelectorAll('#theme button').forEach((b) => b.classList.toggle('on', b.dataset.v === (st.theme || '')));
-    el.querySelectorAll('#tp button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.textProvider));
     el.querySelectorAll('#ip button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.imageProvider));
-    for (const k of ['horde', 'pollinations', 'custom']) $(`#tp-${k}`).classList.toggle('hide', st.textProvider !== k);
     for (const k of ['horde', 'pollinations', 'custom']) $(`#ip-${k}`).classList.toggle('hide', st.imageProvider !== k);
   };
   drawSeg();
@@ -112,7 +91,6 @@ export async function render(el) {
     if (tb) tb.innerHTML = icon(t === 'dark' ? 'sun' : 'moon').s;
     drawSeg();
   });
-  on(el, 'click', '#tp button', (e, b) => { setSettings({ textProvider: b.dataset.v }); drawSeg(); });
   on(el, 'click', '#ip button', (e, b) => { setSettings({ imageProvider: b.dataset.v }); drawSeg(); });
 
   // ---- text fields save as you type ----
@@ -125,18 +103,6 @@ export async function render(el) {
     el.querySelectorAll(`[data-s="${k}"]`).forEach((o) => { if (o !== inp) o.value = inp.value; });
     clearTimeout(saveT);
     saveT = setTimeout(() => toast('Saved', { ms: 1200 }), 600);
-  });
-
-  $('#test-ai').addEventListener('click', async () => {
-    const out = $('#test-out');
-    out.className = 'hint'; out.textContent = 'Asking…';
-    try {
-      const t = await chat([{ role: 'user', content: 'Reply with only the words: it works' }], {
-        signal: AbortSignal.timeout(180000),
-        onStatus: (st) => { out.textContent = `Asking… ${statusText(st)}`; },
-      });
-      out.className = 'hint up'; out.textContent = `Working. It said: “${t.trim().slice(0, 60)}”`;
-    } catch (e) { out.className = 'hint down'; out.textContent = e.message.slice(0, 160); }
   });
 
   $('#forget-game')?.addEventListener('click', () => { setObj('mygame', null); setSettings({ myGame: null }); toast('Forgotten'); location.reload(); });

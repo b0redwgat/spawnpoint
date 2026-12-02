@@ -1,9 +1,9 @@
-import { html, raw, on } from '../lib/util.js';
+import { html, on } from '../lib/util.js';
 import { short, age } from '../lib/format.js';
 import { loadLatest, onStatus } from '../lib/data.js';
 import { getSettings, setSettings } from '../lib/store.js';
-import { chat, statusText, providerName } from '../lib/ai.js';
-import { img, icon, loading, pageHead, dataBadge, notice, empty } from '../lib/ui.js';
+import { claudeBox, claudePrompt } from '../lib/claude.js';
+import { img, icon, loading, pageHead, dataBadge, empty, toast } from '../lib/ui.js';
 import * as I from '../lib/ideas.js';
 
 const GROUPS = [
@@ -18,7 +18,6 @@ export async function render(el) {
   let build = Number(getSettings().ideaBuild) || 7;
   if (!I.BUILD_TIMES.some(([d]) => d === build)) build = 7;
   let alive = true;
-  let ai = null;
 
   el.innerHTML = html`${pageHead({
     eyebrow: 'Game Ideas',
@@ -47,13 +46,13 @@ export async function render(el) {
 
     <div class="section">
       <div class="section-head"><div><h2 class="h2">Check any idea</h2>
-        <p>Type a name, or have the AI come up with original ones. The AI only writes ideas. The checks under each one come from Roblox data.</p></div></div>
+        <p>Type a name, or ask Claude for original ones and paste them back. Claude only writes the ideas. The checks under each one come from Roblox data.</p></div></div>
       <div class="card tight">
         <form class="idea-ask" id="ask">
           <input class="input" name="q" placeholder="Game name, e.g. Dig For Dinos" autocomplete="off" aria-label="Game idea name">
           <button class="btn" type="submit">${icon('check')} Check it</button>
           <span class="faint idea-or">or</span>
-          <button class="btn primary" type="button" id="ai-go">${icon('wand')} Get 6 AI ideas</button>
+          <button class="btn primary" type="button" id="ai-go">${icon('copy')} Ask Claude for ideas</button>
         </form>
       </div>
       <div id="ai-status"></div>
@@ -199,39 +198,29 @@ export async function render(el) {
     form.q.value = '';
   });
 
-  on(el, 'click', '#ai-go', async (e, btn) => {
-    if (ai) return;
-    btn.disabled = true;
-    const status = $('#ai-status');
-    const ac = ai = new AbortController();
-    status.innerHTML = html`<div class="idea-prog"><span class="spinner"></span><span id="ai-st">Asking ${providerName()} for ideas…</span><button class="btn sm ghost" id="ai-stop">${icon('stop')} Stop</button></div>`.s;
-    status.querySelector('#ai-stop').addEventListener('click', () => ac.abort());
-    let text = '';
-    try {
-      text = await chat([
-        { role: 'system', content: 'You come up with Roblox game ideas for a solo developer. You know what gets clicks on Roblox: short names, one clear thing to do, a creature or object people already like. Plain words, no hype.' },
-        { role: 'user', content: aiPrompt({ latest, themes, formats, graded: graded(), build }) },
-      ], {
-        signal: ac.signal,
-        onStatus: (st) => { const s = status.querySelector('#ai-st'); if (s) s.textContent = `Asking ${providerName()} for ideas · ${statusText(st)}`; },
-      });
-    } catch (err) {
-      ai = null;
-      btn.disabled = false;
-      if (!alive) return;
-      status.innerHTML = notice(err.name === 'AbortError' ? 'Stopped.' : err.message, { kind: 'warn', ic: 'alert' }).s;
-      return;
-    }
-    ai = null;
-    btn.disabled = false;
-    if (!alive) return;
-    const ideas = I.parseAiIdeas(text);
-    if (!ideas.length) {
-      status.innerHTML = notice(html`The AI didn't answer in the format asked for. Try again, or put a stronger model in <a href="#/settings">Settings</a>.`, { kind: 'warn', ic: 'alert' }).s;
-      return;
-    }
-    status.innerHTML = '';
-    for (const idea of ideas.reverse()) addResult(idea, { top: true });
+  on(el, 'click', '#ai-go', () => {
+    const box = claudeBox($('#ai-status'), {
+      prompt: claudePrompt(
+        'You come up with Roblox game ideas for a solo developer. You know what gets clicks on Roblox: short names, one clear thing to do, a creature or object people already like. Plain words, no hype.',
+        aiPrompt({ latest, themes, formats, graded: graded(), build }),
+      ),
+      sub: "Paste it into a new Claude chat. It has today's hits, waves and themes in it.",
+      paste: {
+        label: "Paste Claude's ideas here to check them",
+        placeholder: 'Name | what you do | why players would click it',
+        hint: 'Use the copy button on the code block, or on the whole reply. Each idea gets the same checks as the ones above.',
+        button: 'Check these ideas',
+        minLength: 10,
+        onPaste: (text) => {
+          const ideas = I.parseAiIdeas(text);
+          if (!ideas.length) return 'No ideas found in that. Each one needs its own line, like: Name | what you do | why players click.';
+          for (const idea of ideas.slice().reverse()) addResult(idea, { top: true });
+          box.querySelector('textarea').value = '';
+          toast(`Checking ${ideas.length} idea${ideas.length === 1 ? '' : 's'}`);
+          checkedEl.firstElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        },
+      },
+    });
   });
 
   on(el, 'click', '#build button', (e, b) => {
@@ -242,7 +231,7 @@ export async function render(el) {
     drawGroups();
   });
 
-  return () => { alive = false; ai?.abort(); watcher?.disconnect(); };
+  return () => { alive = false; watcher?.disconnect(); };
 }
 
 const quoteName = (s) => `“${I.clean(s) || s}”`;
@@ -335,7 +324,8 @@ function aiPrompt({ latest, themes, formats, graded, build }) {
   ].filter((l) => l !== '');
   return `${lines.join('\n')}
 
-Write 6 original Roblox game ideas this developer could build in ${I.buildLabel(build)}. Mix what is working above in a new way. Don't copy a game listed above, and don't use the waves that are over. Names should be short and clickable like the ones above (2 to 4 words).
-One idea per line, exactly like this, with no other text:
-Name | what you do, in one sentence | why players would click it, in one sentence`;
+Write 8 original Roblox game ideas this developer could build in ${I.buildLabel(build)}. Mix what is working above in a new way. Don't copy a game listed above, and don't use the waves that are over. Names should be short and clickable like the ones above (2 to 4 words).
+Put all 8 in one code block, one idea per line, exactly like this:
+Name | what you do, in one sentence | why players would click it, in one sentence
+After the code block, add one short line on which idea you'd make first and why.`;
 }

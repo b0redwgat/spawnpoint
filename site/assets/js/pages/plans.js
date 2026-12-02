@@ -25,7 +25,7 @@ export async function render(el) {
           <div class="meter up" style="margin-top:6px"><i style="width:${Math.max(2, Math.round(pr.pct * 100))}%"></i></div>` : ''}
       </div>`;
     })}</div>`
-    : empty('No plans yet', 'Pick a game type in Game Builder and it writes a build plan you can tick off.', html`<a class="btn primary" href="#/make">${icon('build')} Open Game Builder</a>`)}`.s;
+    : empty('No plans yet', 'Pick a game type in Game Builder, paste the prompt into Claude, and paste the plan back here to tick it off.', html`<a class="btn primary" href="#/make">${icon('build')} Open Game Builder</a>`)}`.s;
   };
   draw();
   on(el, 'click', '[data-del]', async (e, b) => {

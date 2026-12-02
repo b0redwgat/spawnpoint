@@ -3,8 +3,7 @@ import { short, pct, growth, usd, age, likeRatio } from '../lib/format.js';
 import { loadLatest } from '../lib/data.js';
 import { allTrends, sortTrends, findTrend, roomLabel } from '../lib/trends.js';
 import { estimate } from '../lib/earnings.js';
-import { chat, providerName, isFree, statusText } from '../lib/ai.js';
-import { renderMarkdown } from '../lib/md.js';
+import { claudeBox, claudePrompt, hasMarkdown, LOST_FORMAT } from '../lib/claude.js';
 import { icon, img, loading, pageHead, notice, toast } from '../lib/ui.js';
 import { planView, savePlan, planTitle, getPlan } from './plan.js';
 
@@ -111,9 +110,8 @@ export async function render(el, parts, query) {
   };
   if (state.idea && !state.trendKey) state.own = true;
   let latest = null;
-  let ctrl = null;
 
-  el.innerHTML = html`${pageHead({ eyebrow: 'Game Builder', title: 'What game do you want to make?', lede: 'Pick a game type that is blowing up, or bring your own idea. You get a full plan: core loop, monetization, build steps and starter scripts.' })}
+  el.innerHTML = html`${pageHead({ eyebrow: 'Game Builder', title: 'What game do you want to make?', lede: "Pick a game type that is blowing up, or bring your own idea. You get a prompt with today's numbers in it, and your Claude writes the plan: core loop, monetization, build steps and starter scripts." })}
     <div id="builder">
       <div class="card">
         <div class="spread wrap-ok" style="margin-bottom:14px;flex-wrap:wrap">
@@ -144,8 +142,8 @@ export async function render(el, parts, query) {
       </div>
 
       <div class="spread wrap-ok" style="margin-top:18px;flex-wrap:wrap">
-        <span class="hint" style="margin:0">${icon('spark', 'width="13" height="13" style="vertical-align:-2px"')} Written by ${providerName()}.${isFree() ? ' Free, no account. Takes about a minute.' : ''} Change it in <a class="accent" href="#/settings">Settings</a>.</span>
-        <button class="btn primary lg" id="go">Make my plan ${icon('arrow')}</button>
+        <span class="hint" style="margin:0">${icon('copy', 'width="13" height="13" style="vertical-align:-2px"')} Copies a prompt to paste into Claude. Paste the answer back to save it as a plan.</span>
+        <button class="btn primary lg" id="go">Copy prompt for Claude ${icon('arrow')}</button>
       </div>
     </div>
     <div id="result"></div>`.s;
@@ -199,51 +197,29 @@ export async function render(el, parts, query) {
       toast(state.own ? 'Describe your idea first.' : 'Pick a game type or write your own idea.', { error: true });
       return;
     }
-    generate(trend);
-  });
-
-  async function generate(trend) {
+    // No await before claudeBox: the copy has to happen inside the click.
     const builder = el.querySelector('#builder');
     const result = el.querySelector('#result');
-    const label = trend ? trend.label : 'Own idea';
+    const size = CHOICES.scope.opts.find((o) => o.id === state.choices.scope)?.label || '';
     builder.classList.add('hide');
-    result.innerHTML = html`<div class="card tight gen-bar">
-        <div class="row" style="min-width:0"><div class="spinner" style="width:18px;height:18px;border-width:2px;margin:0"></div>
-          <span style="min-width:0"><b>Writing your plan</b> <span class="muted">· ${label} · ${state.choices.scope}</span><span class="faint" id="gen-count" style="margin-left:8px;font-size:13px"></span></span></div>
-        <button class="btn sm" id="stop">${icon('stop')} Stop</button>
-      </div>
-      <div class="card plan-card" style="margin-top:14px"><div class="md typing" id="stream"><p class="muted">Thinking about ${trend ? `what is working in ${trend.label} games` : 'your idea'}…</p></div></div>`.s;
-    const streamEl = result.querySelector('#stream');
-    const countEl = result.querySelector('#gen-count');
-    ctrl = new AbortController();
-    result.querySelector('#stop').addEventListener('click', () => ctrl.abort());
-
-    let text = '', queued = false;
-    const words = () => (text.trim() ? text.trim().split(/\s+/).length : 0);
-    const paint = () => { queued = false; streamEl.innerHTML = renderMarkdown(text); countEl.textContent = `${words()} words`; };
-    try {
-      text = await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: userPrompt({ trend, idea: state.idea, choices: state.choices, twist: state.twist }) }], {
-        signal: ctrl.signal,
-        onToken: (d, full) => { text = full; if (!queued) { queued = true; requestAnimationFrame(paint); } },
-        onStatus: (st) => { countEl.textContent = words() ? `${words()} words · ${statusText(st)}` : statusText(st); },
-      });
-      if (text.trim().length < 80) throw new Error('The AI sent back an empty answer. Try again.');
-      finish(trend, text);
-    } catch (e) {
-      if (ctrl.signal.aborted && text.trim().length > 200) {
-        streamEl.classList.remove('typing');
-        result.querySelector('.gen-bar').innerHTML = html`<span><b>Stopped.</b> <span class="muted">Keep what it wrote so far?</span></span>
-          <div class="row"><button class="btn sm primary" id="keep">${icon('save')} Save it</button><button class="btn sm ghost" id="back">Start over</button></div>`.s;
-        result.querySelector('#keep').addEventListener('click', () => finish(trend, text));
-        result.querySelector('#back').addEventListener('click', () => { result.innerHTML = ''; builder.classList.remove('hide'); });
-        return;
-      }
-      result.innerHTML = html`${notice(ctrl.signal.aborted ? 'Stopped.' : html`<b>That didn't work.</b> ${e.message}`, { kind: ctrl.signal.aborted ? '' : 'warn', ic: ctrl.signal.aborted ? 'info' : 'alert' })}`.s;
-      builder.classList.remove('hide');
-    } finally {
-      ctrl = null;
-    }
-  }
+    result.innerHTML = html`<div class="gen-bar">
+        <span style="min-width:0"><b>${trend ? `${trend.label} game` : 'Your idea'}</b> <span class="muted">· ${size}</span></span>
+        <button class="btn sm ghost" id="back">${icon('back')} Change choices</button>
+      </div><div id="cbox"></div>`.s;
+    claudeBox(result.querySelector('#cbox'), {
+      prompt: claudePrompt(SYSTEM, userPrompt({ trend, idea: state.idea, choices: state.choices, twist: state.twist })),
+      sub: trend ? `Paste it into a new Claude chat. It has today's numbers for ${trend.label} games in it.` : 'Paste it into a new Claude chat with Ctrl+V.',
+      paste: {
+        label: "Like the plan? Paste Claude's answer here to save it",
+        placeholder: '# Game name\n\n## Why this can work now\n…',
+        button: 'Save to My plans',
+        minLength: 200,
+        onPaste: (text) => (hasMarkdown(text) ? finish(trend, text) : LOST_FORMAT),
+      },
+    });
+    result.querySelector('#back').addEventListener('click', () => { result.innerHTML = ''; builder.classList.remove('hide'); });
+    scrollTo({ top: 0, behavior: 'smooth' });
+  });
 
   function finish(trend, text) {
     const md = text.replace(/^(\s*([-*+]|\d+[.)])\s+)\[[xX]\]/gm, '$1[ ]').trim();
@@ -261,7 +237,6 @@ export async function render(el, parts, query) {
     el.appendChild(box);
     planView(box, plan);
     history.replaceState(null, '', `#/plan/${plan.id}`);
+    scrollTo({ top: 0 });
   }
-
-  return () => ctrl?.abort();
 }

@@ -4,10 +4,6 @@ const KEY = 'sp:';
 
 export const defaults = {
   theme: null,
-  textProvider: 'horde',            // 'horde' | 'pollinations' | 'custom'
-  customBase: '',
-  customKey: '',
-  customModel: '',
   imageProvider: 'horde',           // 'horde' | 'pollinations' | 'custom'
   hordeKey: '',
   pollinationsKey: '',
@@ -20,9 +16,15 @@ export const defaults = {
   robloxUser: '',
 };
 
+// The old writing-AI settings (Claude prompts replaced them). Dropped so a saved
+// API key doesn't sit in storage with no way to see it; the next save clears it.
+const GONE = ['textProvider', 'customBase', 'customKey', 'customModel'];
+
 export function getSettings() {
-  try { return { ...defaults, ...JSON.parse(localStorage.getItem(KEY + 'settings') || '{}') }; }
-  catch { return { ...defaults }; }
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY + 'settings') || '{}') || {}; } catch { /* broken JSON: use defaults */ }
+  for (const k of GONE) delete saved[k];
+  return { ...defaults, ...saved };
 }
 export function setSettings(patch) {
   const s = { ...getSettings(), ...patch };

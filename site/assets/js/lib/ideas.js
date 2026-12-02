@@ -2,7 +2,7 @@
 // Copying a hit only pays while new copies still get players, so every idea is
 // checked against the copies already out: when they started, when the newest one
 // with real players came out, and whether the name is taken. All of it is math on
-// Roblox data. The AI only writes extra ideas, and those get the same checks.
+// Roblox data. Claude only writes extra ideas, and those get the same checks.
 
 import { daysSince, short } from './format.js';
 import { waves, breakouts } from './breakouts.js';
@@ -534,20 +534,26 @@ export function checkName(name, word = null) {
   return p;
 }
 
-// ---------- AI ideas ----------
+// ---------- Claude's ideas ----------
 
-/** Pulls "Name | what you do | why" lines out of whatever the model wrote. */
+/**
+ * Pulls "Name | what you do | why" lines out of a pasted Claude reply. Also takes
+ * them as a Markdown table, numbered or bulleted, and skips header and divider rows.
+ */
 export function parseAiIdeas(text) {
   const out = [];
-  for (const raw of String(text || '').split('\n')) {
-    const l = raw.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').replace(/\*\*/g, '').trim();
+  const seen = new Set();
+  for (const line of String(text || '').split('\n')) {
+    const l = line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').replace(/\*\*|`/g, '').trim();
     const parts = l.split('|').map((s) => s.trim()).filter(Boolean);
     if (parts.length < 2) continue;
     const name = parts[0].replace(/^(?:name:\s*)/i, '').replace(/^["“]|["”]$/g, '').trim();
-    if (!name || name.length > 60 || /^name$/i.test(name)) continue;
+    if (!name || name.length > 60 || /^[\s:-]+$/.test(name) || /^(game\s+)?name$/i.test(name)) continue;
+    if (seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
     out.push({ name, what: parts[1], why: parts[2] || '' });
   }
-  return out.slice(0, 8);
+  return out.slice(0, 20);
 }
 
 /** What an idea is riding on, from the same data the rest of the page uses. */
