@@ -22,15 +22,10 @@ export async function render(el, parts, query) {
   function start() {
     const box = fresh();
     const mine = getObj('mygame', null);
-    box.innerHTML = html`${pageHead({ eyebrow: 'Game Doctor', title: 'Why doesn’t my game have players?', lede: 'Paste your game. It gets checked against the games beating it in its genre, and you get the one fix that matters most.', center: true })}
+    box.innerHTML = html`${pageHead({ eyebrow: 'Game Doctor', title: 'Why doesn’t my game have players?', lede: 'Paste a game. It gets compared with the games just above it in its genre, and the check costing it the most players goes on top.', center: true })}
       <div class="doctor-find"><div id="finder"></div>
         ${mine ? html`<div style="text-align:center;margin-top:14px"><button class="btn ghost" id="mine">${img(mine.icon, 'gicon', '')} Check ${mine.name}</button></div>` : ''}
-      </div>
-      <div class="grid g3 section">${[
-        ['target', 'One fix, not fifty', 'Every check is weighed by how much it costs you players. The biggest one goes on top.'],
-        ['users', 'Against real rivals', 'Your game is compared with the games just above it in the same genre, not with Adopt Me.'],
-        ['list', 'A plan you can tick off', 'Turn the results into a step-by-step fix plan, saved with your other plans.'],
-      ].map(([ic, t, d]) => html`<div class="card"><div class="opt-ic">${icon(ic)}</div><h3 class="h3" style="margin:12px 0 6px">${t}</h3><p class="muted" style="margin:0">${d}</p></div>`)}</div>`.s;
+      </div>`.s;
     finder(box.querySelector('#finder'), { button: 'Check it', onPick: (id) => check(id) });
     box.querySelector('#mine')?.addEventListener('click', () => check(mine.id));
   }
@@ -148,10 +143,11 @@ export async function render(el, parts, query) {
     // 5. Name
     {
       const len = name.length;
-      const hasTrend = keywords.find((k) => new RegExp(`\\b${k.label}`, 'i').test(name));
+      const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const hasTrend = keywords.find((k) => new RegExp(`(^|[^\\p{L}\\p{N}])${esc(k.label)}`, 'iu').test(name));
       const rlen = med(rivals.map((r) => r.name.length));
       const st = len <= 32 ? 'pass' : len <= 50 ? 'warn' : 'fail';
-      add({ key: 'name', weight: 6, status: st === 'pass' && !hasTrend && len < 6 ? 'warn' : st, title: 'Name is short and clear',
+      add({ key: 'name', weight: 6, status: st, title: 'Name is short and clear',
         text: st === 'pass' ? `Short enough to read on a phone.${hasTrend ? ` It also uses “${hasTrend.label}”, a word players search for right now.` : ''}` : 'Long names get cut off on phones, where most players are. People should know what the game is from the name alone.',
         mine: `${len} letters`, them: rlen == null ? '' : `rivals ${Math.round(rlen)}`,
         fix: { title: 'Make the name shorter and clearer', text: 'Players decide in a second. A name like “Grow a Garden” says exactly what you do.', steps: ['Cut the name to under 30 letters.', 'Keep the words that say what you do in the game.', 'Move emojis and tags like [UPDATE] to the end.'], actions: [] } });
@@ -177,7 +173,7 @@ export async function render(el, parts, query) {
     }
 
     // 8. Server size
-    {
+    if (g.maxPlayers != null) {
       const mp = g.maxPlayers;
       const rmp = med(rivals.map((r) => r.maxPlayers));
       let st = 'pass', text = 'Your server size fits the genre.';

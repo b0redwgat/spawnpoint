@@ -88,12 +88,23 @@ async function horde(prompt, { wide, onStatus, signal }) {
   signal?.addEventListener('abort', cancel, { once: true });
 
   const started = Date.now();
+  let misses = 0;
   for (;;) {
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    // Horde jobs expire on their side after about 20 minutes, so stop waiting well past that.
+    if (Date.now() - started > 30 * 60000) { cancel(); throw new Error('AI Horde took over 30 minutes, so it was cancelled. Try again, or add a free key in Settings to skip the line.'); }
     await new Promise((r) => setTimeout(r, 4000));
     let c;
-    try { c = await (await fetch(`${HORDE}/generate/check/${id}`, { headers: { 'Client-Agent': AGENT } })).json(); }
-    catch { continue; }
+    try {
+      const r = await fetch(`${HORDE}/generate/check/${id}`, { headers: { 'Client-Agent': AGENT } });
+      if (r.status === 404) throw new Error('AI Horde lost track of this job. Try again.');
+      c = await r.json();
+      misses = 0;
+    } catch (e) {
+      if (e.message?.startsWith('AI Horde')) throw e;
+      if (++misses >= 15) { cancel(); throw new Error('Could not reach AI Horde for a minute. Check your connection and try again.'); }
+      continue;
+    }
     if (c.faulted) throw new Error('The AI Horde worker failed on this one. Try again.');
     if (c.is_possible === false) throw new Error('No AI Horde workers can run this right now. Try again later.');
     onStatus?.({ queue: c.queue_position, wait: c.wait_time, processing: c.processing > 0, elapsed: (Date.now() - started) / 1000 });

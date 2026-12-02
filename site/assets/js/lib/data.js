@@ -80,7 +80,7 @@ export function addSample(id, playing) {
   const now = Date.now();
   if (!arr.length || now - arr[arr.length - 1].t > 5 * 60 * 1000) arr.push({ t: now, v: playing });
   arr = arr.filter((p) => now - p.t < 30 * 86400000).slice(-2000);
-  localStorage.setItem(key, JSON.stringify(arr));
+  try { localStorage.setItem(key, JSON.stringify(arr)); } catch { /* storage full: keep going without saving */ }
   return arr;
 }
 export function getSamples(id) {

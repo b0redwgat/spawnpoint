@@ -1,6 +1,6 @@
 import { html } from '../lib/util.js';
 import { liveGame } from '../lib/roblox.js';
-import { finder, pageHead, toast, icon } from '../lib/ui.js';
+import { finder, pageHead, toast } from '../lib/ui.js';
 import { getObj, setObj, setSettings } from '../lib/store.js';
 import { renderGame } from './game.js';
 
@@ -11,13 +11,8 @@ export async function render(el) {
 
   const setup = () => {
     const box = fresh();
-    box.innerHTML = html`${pageHead({ eyebrow: 'My Game', title: 'Which game is yours?', lede: 'Set it once. Then this page shows its players, growth, earnings and quick links to fix it.', center: true })}
-      <div id="finder"></div>
-      <div class="grid g3" style="max-width:820px;margin:36px auto 0">
-        <div class="card tight"><div class="row" style="margin-bottom:6px">${icon('chart')}<b>Live stats</b></div><p class="muted" style="margin:0;font-size:14px">Players, visits, likes, growth and chart ranks.</p></div>
-        <div class="card tight"><div class="row" style="margin-bottom:6px">${icon('coin')}<b>Earnings</b></div><p class="muted" style="margin:0;font-size:14px">A rough monthly estimate you can tune.</p></div>
-        <div class="card tight"><div class="row" style="margin-bottom:6px">${icon('doctor')}<b>One-click checks</b></div><p class="muted" style="margin:0;font-size:14px">Game Doctor and Front Page Test, ready to go.</p></div>
-      </div>`.s;
+    box.innerHTML = html`${pageHead({ eyebrow: 'My Game', title: 'Which game is yours?', lede: 'Set it once and this page shows its players, growth and earnings, with links to Game Doctor and Front Page Test.', center: true })}
+      <div id="finder"></div>`.s;
     finder(box.querySelector('#finder'), {
       button: 'Set my game',
       onPick: async (id) => {
@@ -34,7 +29,9 @@ export async function render(el) {
 
   const show = async (id) => {
     const box = fresh();
-    cleanup = await renderGame(box, id, { mine: true, onChange: () => { setObj('mygame', null); setSettings({ myGame: null }); setup(); } });
+    const res = await renderGame(box, id, { mine: true, onRetry: () => show(id), onChange: () => { setObj('mygame', null); setSettings({ myGame: null }); setup(); } });
+    // A newer view may have replaced this one while it loaded.
+    if (box.isConnected) cleanup = res; else res?.();
   };
 
   const mine = getObj('mygame', null);

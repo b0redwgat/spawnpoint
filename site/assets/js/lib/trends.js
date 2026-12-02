@@ -6,7 +6,7 @@ import { median } from './util.js';
 
 const STOP = new Set(`a an the of in on at to for and or but with without vs my your our their his her its is are be it this that from by as up out into over under
 new old best top free beta alpha test testing update updated upd event events release released official edition version remastered remake game games roblox rblx
-mode season part chapter sale code codes luck admin abuse weekend limited time hours day days only now more most get got
+mode season part chapter sale code codes luck admin abuse weekend limited time hours day days only now more most get got one two
 halloween christmas xmas holiday holidays thanksgiving easter valentine valentines spooky winter summer spring fall autumn birthday anniversary
 fixed fix soon coming patch week weekly daily hub world worlds place experience simulator sim tycoon obby rpg`.split(/\s+/));
 // simulator/tycoon/obby/rpg are covered by the genre view, so keyword trends stay specific.
@@ -58,7 +58,7 @@ function summarize(key, label, games, kind) {
     key, label, kind, games, playing, count: games.length, creators, topShare, newShare, breadth,
     growth, growthBasis: basis, signal, room,
     likes: median(games.map(likeRatio)),
-    server: median(games.map((g) => g.maxPlayers)),
+    server: (() => { const m = median(games.map((g) => g.maxPlayers)); return m == null ? null : Math.round(m); })(),
     ageDays: median(games.map((g) => daysSince(g.created))),
   };
 }
@@ -138,7 +138,8 @@ export function sortTrends(list, mode) {
   const arr = [...list];
   if (mode === 'fastest') {
     const withGrowth = arr.some((t) => t.growth != null);
-    return arr.filter((t) => t.playing >= 1500).sort((a, b) => withGrowth
+    // One game holding nearly every player is that game's growth, not a game type's.
+    return arr.filter((t) => t.playing >= 1500 && t.topShare <= 0.85).sort((a, b) => withGrowth
       ? (b.growth ?? -9) - (a.growth ?? -9)
       : b.signal - a.signal);
   }

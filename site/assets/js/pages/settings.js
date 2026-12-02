@@ -89,8 +89,6 @@ export async function render(el) {
           <button class="btn ghost danger" id="clear">${icon('trash')} Delete everything</button>
         </div>
       </section>
-
-      ${repo ? html`<p class="hint" style="text-align:center">Found a bug? <a href="${repo.url}/issues/new" target="_blank" rel="noopener">Write it down on GitHub</a>.</p>` : ''}
     </div>`.s;
 
   const $ = (q) => el.querySelector(q);

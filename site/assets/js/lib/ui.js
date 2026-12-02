@@ -46,6 +46,7 @@ const P = {
   coin: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9a2.5 2 0 0 0-2.5-1.5c-1.4 0-2.5.7-2.5 2s1.1 1.7 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2A2.5 2 0 0 1 9.5 15M12 6v1.5M12 16.5V18"/>',
   save: '<path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M8 3v5h7M8 21v-7h8v7"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  rocket: '<path d="M5 15c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1z"/><path d="m12 15-3-3a22 22 0 0 1 2-4 12.9 12.9 0 0 1 11-6c0 2.7-.8 7.5-6 11a22 22 0 0 1-4 2z"/><path d="M9 12H4s.6-3 2-4c1.6-1.1 5 0 5 0M12 15v5s3-.6 4-2c1.1-1.6 0-5 0-5"/>',
 };
 
 export const icon = (name, attrs = '') => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${attrs}>${P[name] || ''}</svg>`);
@@ -142,7 +143,7 @@ export function finder(el, { placeholder = 'Paste your game link or type its nam
       if (r.id) { out.innerHTML = ''; onPick(r.id); return; }
       if (!r.results.length) { out.innerHTML = html`<p class="muted" style="text-align:center">No games found for “${q}”. Try pasting the game's link instead.</p>`.s; return; }
       out.innerHTML = html`<div class="card tight">${r.results.slice(0, 8).map((g) => html`<div class="result" data-id="${g.id}">
-        <div class="grow"><b>${g.name}</b><div class="faint" style="font-size:12.5px">by ${g.creator || 'unknown'} · ${short(g.playing)} playing</div></div>${icon('arrow', 'width="16" height="16" class="faint"')}</div>`)}
+        <div class="grow"><b>${g.name}</b><div class="faint" style="font-size:12.5px">${g.creator ? `${g.creator} · ` : ''}${short(g.playing)} playing</div></div>${icon('arrow', 'width="16" height="16" class="faint"')}</div>`)}
         <p class="hint" style="padding:0 12px">Can't find your game? Paste its link from the Roblox website, like roblox.com/games/123…</p></div>`.s;
     } catch (err) {
       out.innerHTML = html`<p class="down" style="text-align:center">${err.message}</p>`.s;

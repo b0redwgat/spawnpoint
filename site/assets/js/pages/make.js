@@ -218,12 +218,13 @@ export async function render(el, parts, query) {
     result.querySelector('#stop').addEventListener('click', () => ctrl.abort());
 
     let text = '', queued = false;
-    const paint = () => { queued = false; streamEl.innerHTML = renderMarkdown(text); countEl.textContent = `${text.split(/\s+/).length} words`; };
+    const words = () => (text.trim() ? text.trim().split(/\s+/).length : 0);
+    const paint = () => { queued = false; streamEl.innerHTML = renderMarkdown(text); countEl.textContent = `${words()} words`; };
     try {
       text = await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: userPrompt({ trend, idea: state.idea, choices: state.choices, twist: state.twist }) }], {
         signal: ctrl.signal,
         onToken: (d, full) => { text = full; if (!queued) { queued = true; requestAnimationFrame(paint); } },
-        onStatus: (st) => { countEl.textContent = text ? `${text.split(/\s+/).length} words · ${statusText(st)}` : statusText(st); },
+        onStatus: (st) => { countEl.textContent = words() ? `${words()} words · ${statusText(st)}` : statusText(st); },
       });
       if (text.trim().length < 80) throw new Error('The AI sent back an empty answer. Try again.');
       finish(trend, text);

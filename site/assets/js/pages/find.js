@@ -11,11 +11,12 @@ const MODES = [
 ];
 
 export async function render(el, parts, query) {
-  let mode = query.get('sort') || sessionStorage.getItem('sp:find-mode') || 'biggest';
-  let kind = query.get('view') || sessionStorage.getItem('sp:find-kind') || 'keywords';
+  const pick = (vals, ...tries) => tries.find((v) => vals.includes(v)) || vals[0];
+  let mode = pick(MODES.map((m) => m.id), query.get('sort'), sessionStorage.getItem('sp:find-mode'));
+  let kind = pick(['keywords', 'genres'], query.get('view'), sessionStorage.getItem('sp:find-kind'));
   let filter = '';
 
-  el.innerHTML = html`${pageHead({ eyebrow: 'Trend Finder', title: 'Game types blowing up right now.', lede: 'Pick one and make your own. Grouped from every game on the Roblox charts, updated every hour.' })}
+  el.innerHTML = html`${pageHead({ eyebrow: 'Trend Finder', title: 'Game types on the charts', lede: 'Every game on the Roblox charts, grouped by the words in their names and by genre.' })}
     <div class="spread wrap-ok" style="margin-bottom:16px;flex-wrap:wrap">
       <div class="row wrap-ok">
         <div class="seg" id="modes">${MODES.map((m) => html`<button data-mode="${m.id}">${m.label}</button>`)}</div>
@@ -46,7 +47,7 @@ export async function render(el, parts, query) {
     el.querySelector('#explain').innerHTML = notice(html`<b>${MODES.find((m) => m.id === mode).label}.</b> ${explain}`).s;
 
     let list = sortTrends(kind === 'genres' ? trends.genres : trends.keywords, mode);
-    if (filter) list = list.filter((t) => t.label.toLowerCase().includes(filter) || t.games.some((g) => g.name.toLowerCase().includes(filter)));
+    if (filter) list = list.filter((t) => t.label.toLowerCase().includes(filter) || t.games.some((g) => (g.name || '').toLowerCase().includes(filter)));
     if (!list.length) { tableEl.innerHTML = empty('No trends match', filter ? 'Try a different filter.' : 'Not enough data yet.').s; return; }
 
     tableEl.innerHTML = html`<div class="table-wrap"><table class="t">

@@ -66,7 +66,7 @@ async function tx(store, mode, fn) {
     const s = t.objectStore(store);
     const r = fn(s);
     t.oncomplete = () => resolve(r?.result);
-    t.onerror = () => reject(t.error);
+    t.onerror = t.onabort = () => reject(t.error || new Error('Could not save in this browser (storage may be full).'));
   });
 }
 
@@ -103,9 +103,11 @@ export async function importAll(data) {
   }
 }
 
-export function clearAll() {
+export async function clearAll() {
   Object.keys(localStorage).filter((k) => k.startsWith(KEY)).forEach((k) => localStorage.removeItem(k));
-  return new Promise((r) => { const req = indexedDB.deleteDatabase('spawnpoint'); req.onsuccess = req.onerror = req.onblocked = () => { dbp = null; r(); }; });
+  // Our own open connection would block the delete, so close it first.
+  if (dbp) { try { (await dbp).close(); } catch { /* never opened */ } dbp = null; }
+  await new Promise((r) => { const req = indexedDB.deleteDatabase('spawnpoint'); req.onsuccess = req.onerror = req.onblocked = () => r(); });
 }
 
 export function blobToDataUrl(blob) {

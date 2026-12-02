@@ -6,11 +6,12 @@ import { getSettings, setSettings } from './lib/store.js';
 import { parseInput, resolveGame } from './lib/roblox.js';
 
 const NAV = [
-  { label: 'Home', href: '#/', match: ['', 'search'] },
+  { label: 'Home', href: '#/', match: [''] },
   { label: 'My Game', href: '#/mygame', match: ['mygame'] },
   {
-    label: 'Find', match: ['find', 'trend', 'charts', 'game'], items: [
-      { href: '#/find', ic: 'trend', title: 'Trend Finder', text: 'Game types blowing up right now' },
+    label: 'Find', match: ['breakouts', 'find', 'trend', 'charts', 'game'], items: [
+      { href: '#/breakouts', ic: 'rocket', title: 'Breakouts', text: 'New games pulling players, and copycat waves' },
+      { href: '#/find', ic: 'trend', title: 'Trend Finder', text: 'Game types growing or with room to join' },
       { href: '#/charts', ic: 'chart', title: 'Charts', text: 'Every Roblox chart, with growth and earnings' },
     ],
   },
@@ -30,7 +31,7 @@ const NAV = [
 ];
 
 const ROUTES = {
-  '': 'home', search: 'search', mygame: 'mygame', find: 'find', trend: 'trend', charts: 'charts', game: 'game',
+  '': 'home', search: 'search', mygame: 'mygame', breakouts: 'breakouts', find: 'find', trend: 'trend', charts: 'charts', game: 'game',
   make: 'make', plans: 'plans', plan: 'plan', icons: 'icons', fpt: 'fpt', doctor: 'doctor', settings: 'settings',
 };
 
@@ -43,6 +44,7 @@ function renderNav() {
 
 function setActive(top) {
   document.querySelectorAll('.nav-link').forEach((a) => a.classList.toggle('active', a.dataset.match.split(' ').includes(top)));
+  document.querySelectorAll('.topbar a.icon-btn').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#/${top}`));
 }
 
 function applyTheme(t) {
@@ -126,8 +128,8 @@ function init() {
   if (repo) {
     $('#repo-link').href = repo.url;
     $('#repo-link').target = '_blank';
-    $('#bug-link').href = `${repo.url}/issues/new`;
-    $('#bug-link').target = '_blank';
+    $('#repo-link').rel = 'noopener';
+    $('#repo-link').hidden = false;
   }
 
   window.addEventListener('hashchange', route);

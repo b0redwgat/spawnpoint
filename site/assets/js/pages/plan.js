@@ -63,7 +63,7 @@ export function planView(el, plan) {
   const drawProgress = () => {
     const p = planProgress(plan);
     el.querySelector('#progress').innerHTML = p.total ? html`<div class="card tight plan-progress">
-      <div class="spread"><b>${p.done === p.total ? 'All steps done. Ship it!' : 'Build progress'}</b><span class="muted num">${p.done} of ${p.total} steps</span></div>
+      <div class="spread"><b>${p.done === p.total ? 'All steps done' : 'Build progress'}</b><span class="muted num">${p.done} of ${p.total} steps</span></div>
       <div class="meter up" style="margin-top:9px"><i style="width:${Math.round(p.pct * 100)}%"></i></div></div>`.s : '';
   };
   drawProgress();

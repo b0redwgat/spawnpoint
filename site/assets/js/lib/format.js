@@ -1,16 +1,20 @@
 // Number, time and percent formatting.
 
+const UNITS = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+
 export function short(n, digits = 1) {
-  if (n == null || Number.isNaN(n)) return '—';
+  if (n == null || !Number.isFinite(n)) return '—';
   const a = Math.abs(n);
-  const f = (x, s) => {
-    const v = x.toFixed(x >= 100 ? 0 : digits);
-    return v.replace(/\.0+$/, '') + s;
-  };
-  if (a >= 1e12) return f(n / 1e12, 'T');
-  if (a >= 1e9) return f(n / 1e9, 'B');
-  if (a >= 1e6) return f(n / 1e6, 'M');
-  if (a >= 1e3) return f(n / 1e3, 'K');
+  if (Math.round(a) < 1000) return String(Math.round(n));
+  const fmt = (x) => x.toFixed(Math.abs(x) >= 100 ? 0 : digits).replace(/\.0+$/, '');
+  for (let i = 0; i < UNITS.length; i++) {
+    const [u, s] = UNITS[i];
+    if (a < u && i < UNITS.length - 1) continue;
+    const v = fmt(n / u);
+    // 999,950 rounds to "1000K"; show it as "1M" instead.
+    if (Math.abs(Number(v)) >= 1000 && i > 0) return fmt(n / UNITS[i - 1][0]) + UNITS[i - 1][1];
+    return v + s;
+  }
   return String(Math.round(n));
 }
 
@@ -24,7 +28,7 @@ export function pct(x, digits = 0, signed = false) {
 
 export function growth(x) {
   if (x == null || !Number.isFinite(x)) return '—';
-  if (x >= 9.995) return '+' + short(x * 100, 0) + '%';
+  if (x >= 9.995) return '+' + (x >= 999.5 ? short(x * 100) : int(x * 100)) + '%';
   return pct(x, Math.abs(x) < 0.1 ? 1 : 0, true);
 }
 

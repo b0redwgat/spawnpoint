@@ -231,8 +231,9 @@ async function main() {
   const started = Date.now();
   const nowSlot = Math.floor(started / HOUR);
   const prev = await loadPrev();
-  const state = prev || { v: 1, startedAt: new Date(started).toISOString(), h: {}, d: {}, seen: {}, icons: {} };
+  const state = prev || { v: 1, startedAt: new Date(started).toISOString(), h: {}, d: {}, seen: {}, first: {}, icons: {} };
   state.icons ||= {};
+  state.first ||= {};
 
   console.log('Fetching Roblox charts...');
   const sorts = await fetchSorts();
@@ -254,6 +255,8 @@ async function main() {
     if (!g && !e) continue;
     const playing = g?.playing ?? e?.playerCount ?? 0;
     const key = String(id);
+    // First hour this game showed up on the charts (older states only have the daily series to go on).
+    if (state.first[key] == null) state.first[key] = state.h[key] && state.d[key] ? state.d[key].s * 24 : nowSlot;
     state.h[key] = updateSeries(state.h[key], nowSlot, playing, KEEP_HOURS);
     state.d[key] = recomputeDays(state.h[key], state.d[key]);
     state.seen[key] = nowSlot;
@@ -279,6 +282,7 @@ async function main() {
       desc: (g?.description || '').slice(0, 320),
       icon: state.icons[key] || null,
       tracked: tracked.includes(id),
+      first: new Date(state.first[key] * HOUR).toISOString(),
       ...seriesStats(state.h[key], state.d[key], nowSlot),
     });
   }
@@ -286,7 +290,7 @@ async function main() {
   // Forget games that dropped off the charts a long time ago.
   for (const key of Object.keys(state.seen)) {
     if (state.seen[key] < nowSlot - PRUNE_AFTER_HOURS && !tracked.includes(Number(key))) {
-      delete state.seen[key]; delete state.h[key]; delete state.d[key]; delete state.icons[key];
+      delete state.seen[key]; delete state.h[key]; delete state.d[key]; delete state.icons[key]; delete state.first[key];
     }
   }
   state.lastSlot = nowSlot;

@@ -64,7 +64,7 @@ export async function render(el, parts, query) {
   let ctrl = null;
   let drag = null;
 
-  el.innerHTML = html`${pageHead({ eyebrow: 'Icon Maker', title: 'Make an icon that gets clicked.', lede: 'Describe it and the AI paints it. Add your Roblox avatar and text, then test it on a fake front page.' })}
+  el.innerHTML = html`${pageHead({ eyebrow: 'Icon Maker', title: 'Icons and thumbnails', lede: 'Describe it and an AI model draws it. Add your Roblox avatar and text, then try it in a front page row.' })}
     <div class="studio">
       <div class="stack" id="controls">
         <div class="card tight">
@@ -76,7 +76,7 @@ export async function render(el, parts, query) {
           <textarea class="textarea" id="prompt" rows="3" placeholder="e.g. a shocked noob holding a glowing golden brainrot, explosion behind">${query.get('idea') || ''}</textarea>
           <div class="chips" id="styles" style="margin-top:10px">${Object.entries(STYLES).map(([k, s]) => html`<button class="chip" data-style="${k}">${s.label}</button>`)}</div>
           <button class="btn primary block" id="make" style="margin-top:12px">${icon('wand')} Make it</button>
-          <div class="hint">Using ${engineName()}. ${settings.imageProvider === 'horde' && !settings.hordeKey ? 'It can take 1 to 5 minutes. A free key in Settings skips the line.' : ''}</div>
+          <div class="hint">Using ${engineName()}. ${settings.imageProvider === 'horde' && !settings.hordeKey ? 'The free queue can take 2 to 15 minutes. A free key in Settings moves you up the line.' : ''}</div>
         </div>
 
         <div class="card tight">

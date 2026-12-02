@@ -1,6 +1,6 @@
 import { html, on, copyText, repoInfo } from '../lib/util.js';
 import { short, int, pct, usd, robux, age, ago, likeRatio, growth, dateShort } from '../lib/format.js';
-import { liveGame, getThumbs, getPasses, getBadgeCount, gameUrl, dashboardUrl } from '../lib/roblox.js';
+import { liveGame, getGames, getThumbs, getPasses, getBadgeCount, gameUrl, dashboardUrl } from '../lib/roblox.js';
 import { loadLatest, getHistory, seriesPoints, addSample, getSamples } from '../lib/data.js';
 import { estimate } from '../lib/earnings.js';
 import { lineChart } from '../lib/charts.js';
@@ -9,15 +9,23 @@ import { getObj, setObj, setSettings } from '../lib/store.js';
 
 export async function render(el, parts) {
   const id = Number(parts[0]);
-  if (!id) { el.innerHTML = empty('No game picked', 'Search for a game in the bar at the top.').s; return; }
+  if (!id) { el.innerHTML = empty('No game picked', 'Search for a game first.', html`<a class="btn" href="#/search">Find a game</a>`).s; return; }
   return renderGame(el, id);
 }
 
-export async function renderGame(el, id, { mine = false, onChange } = {}) {
+export async function renderGame(el, id, { mine = false, onChange, onRetry } = {}) {
   el.innerHTML = loading('Loading game…').s;
   let g;
   const latestP = loadLatest().catch(() => null);
-  try { g = await liveGame(id); } catch (e) { el.innerHTML = empty('Could not load that game', e.message, html`<a class="btn" href="#/">Go home</a>`).s; return; }
+  try { g = await liveGame(id); } catch (e) {
+    // My Game must never get stuck on a game that was deleted or made private.
+    el.innerHTML = empty('Could not load that game', e.message, onChange
+      ? html`<div class="row" style="justify-content:center;flex-wrap:wrap">${onRetry ? html`<button class="btn" id="g-retry">Try again</button>` : ''}<button class="btn primary" id="g-change">Pick another game</button></div>`
+      : html`<a class="btn" href="#/">Go home</a>`).s;
+    el.querySelector('#g-change')?.addEventListener('click', () => onChange());
+    el.querySelector('#g-retry')?.addEventListener('click', () => onRetry());
+    return;
+  }
   const latest = await Promise.race([latestP, new Promise((r) => setTimeout(() => r(null), 6000))]);
   const tracked = latest?.byId.get(id);
   if (tracked) Object.assign(g, { g24: tracked.g24, g7: tracked.g7, g7d: tracked.g7d, spark: tracked.spark, peak7: tracked.peak7, ranks: tracked.ranks });
@@ -26,7 +34,7 @@ export async function renderGame(el, id, { mine = false, onChange } = {}) {
   const isMine = mine || getObj('mygame', null)?.id === id;
   const e = estimate(g);
   const lr = likeRatio(g);
-  const ranks = Object.entries(g.ranks || {}).map(([sid, r]) => ({ s: latest.sortById.get(sid), r })).filter((x) => x.s).sort((a, b) => a.r - b.r);
+  const ranks = Object.entries(g.ranks || {}).map(([sid, r]) => ({ s: latest?.sortById.get(sid), r })).filter((x) => x.s).sort((a, b) => a.r - b.r);
   const repo = repoInfo();
 
   el.innerHTML = html`
@@ -36,8 +44,8 @@ export async function renderGame(el, id, { mine = false, onChange } = {}) {
         <div class="eyebrow">${isMine ? 'My game' : (g.g2 || g.g1 || 'Roblox game')}</div>
         <h1 class="h1" style="font-size:clamp(28px,4vw,42px)">${g.name}</h1>
         <div class="row wrap-ok muted" style="margin-top:10px;font-size:14px;flex-wrap:wrap">
-          <span>by <b style="color:var(--text)">${g.creator?.name || 'unknown'}</b>${g.creator?.verified ? ' ✔' : ''}</span>
-          ${g.g1 ? html`<span class="pill">${g.g1}</span>` : ''}${g.g2 && g.g2 !== g.g1 ? html`<span class="pill">${g.g2}</span>` : ''}
+          <span>by <b style="color:var(--text)">${g.creator?.name || 'unknown'}</b>${g.creator?.verified ? html` <span class="accent" title="Verified" style="display:inline-flex;vertical-align:-2px">${icon('check', 'width="14" height="14"')}</span>` : ''}</span>
+          ${[...new Set([g.g1, g.g2])].filter((x) => x && (isMine || x !== (g.g2 || g.g1))).map((x) => html`<span class="pill">${x}</span>`)}
           ${ranks.slice(0, 2).map((x) => html`<span class="pill accent">#${x.r} ${x.s.name}</span>`)}
         </div>
         <div class="row wrap-ok" style="margin-top:16px;flex-wrap:wrap">
@@ -53,8 +61,8 @@ export async function renderGame(el, id, { mine = false, onChange } = {}) {
 
     <div class="stats" style="margin-top:28px">
       ${statBox(html`<i class="dot live"></i> Playing now`, html`<span id="playing">${int(g.playing)}</span>`, g.peak7 ? `7-day peak ${short(g.peak7)}` : html`<span id="refreshed">refreshes every minute</span>`)}
-      ${statBox('24 hours', g.g24 != null ? html`<span class="${g.g24 >= 0 ? 'up' : 'down'}">${growth(g.g24)}</span>` : html`<span class="faint">—</span>`, 'players vs yesterday')}
-      ${statBox('7 days', g.g7 != null ? html`<span class="${g.g7 >= 0 ? 'up' : 'down'}">${growth(g.g7)}</span>` : html`<span class="faint">—</span>`, g.g7 != null && g.g7d < 7 ? `over ${g.g7d} days so far` : 'players vs last week')}
+      ${statBox('24 hours', g.g24 != null ? html`<span class="${g.g24 >= 0 ? 'up' : 'down'}">${growth(g.g24)}</span>` : html`<span class="faint">—</span>`, g.g24 != null ? 'players vs yesterday' : 'needs a day of history')}
+      ${statBox('7 days', g.g7 != null ? html`<span class="${g.g7 >= 0 ? 'up' : 'down'}">${growth(g.g7)}</span>` : html`<span class="faint">—</span>`, g.g7 == null ? 'needs a week of history' : g.g7d < 7 ? `over ${g.g7d} days so far` : 'players vs last week')}
       ${statBox('Visits', short(g.visits), int(g.visits))}
       ${statBox('Favorites', short(g.favs), g.visits ? pct(g.favs / g.visits, 2) + ' of visits' : '')}
       ${statBox('Likes', lr == null ? '—' : pct(lr), `${short(g.up)} up · ${short(g.down)} down`)}
@@ -117,12 +125,12 @@ export async function renderGame(el, id, { mine = false, onChange } = {}) {
     else pts = getSamples(id);
     if (r !== 'local' && pts.length < 2) {
       const local = getSamples(id);
-      chartEl.innerHTML = html`<div class="empty" style="padding:30px 20px">${hist ? 'Not enough history yet. GitHub adds a point every hour.' : 'GitHub is not collecting hourly history for this game.'}
+      chartEl.innerHTML = html`<div class="empty chart-empty">${hist ? 'Not enough history yet. GitHub adds a point every hour.' : 'GitHub is not collecting hourly history for this game.'}
         ${local.length >= 2 ? html`<div style="margin-top:10px"><button class="btn sm" data-r2="local">Show what this browser saw (${local.length} points)</button></div>` : ''}</div>`.s;
       return;
     }
     if (r === 'local' && pts.length < 2) {
-      chartEl.innerHTML = html`<div class="empty" style="padding:30px 20px">This browser has only seen it once. Keep this page open and it adds a point every 5 minutes.</div>`.s;
+      chartEl.innerHTML = html`<div class="empty chart-empty">This browser has only seen it once. Keep this page open and it adds a point every 5 minutes.</div>`.s;
       return;
     }
     chartCleanup = lineChart(chartEl, pts, { height: 240, step: r === 'd' ? 'd' : 'h' });
@@ -142,9 +150,12 @@ export async function renderGame(el, id, { mine = false, onChange } = {}) {
   }
 
   // ---- live refresh ----
+  // One small request a minute, and none while the tab is hidden.
   const timer = setInterval(async () => {
+    if (document.hidden) return;
     try {
-      const fresh = await liveGame(id);
+      const [fresh] = await getGames([id]);
+      if (!fresh || fresh.playing == null) return;
       el.querySelector('#playing').textContent = int(fresh.playing);
       addSample(id, fresh.playing);
       const r = el.querySelector('#refreshed');

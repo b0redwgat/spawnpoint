@@ -89,17 +89,38 @@ export async function getPasses(id) {
   return (j.gamePasses || []).map((p) => ({ id: p.id, name: p.displayName || p.name, price: p.price, forSale: p.isForSale }));
 }
 
-export async function search(query) {
-  const j = await get(api('apis', `/search-api/omni-search?searchQuery=${encodeURIComponent(query)}&sessionId=${crypto.randomUUID()}&pageType=all`));
+/** Roblox search, 40 games a page. Search leaves creatorName blank, so use getGames for that. */
+export async function search(query, { pages = 1 } = {}) {
+  const sid = crypto.randomUUID();
+  const seen = new Set();
   const out = [];
-  for (const group of j.searchResults || []) {
-    if (group.contentGroupType !== 'Game') continue;
-    for (const c of group.contents || []) {
-      if (!c.universeId) continue;
-      out.push({ id: c.universeId, place: c.rootPlaceId, name: c.name, playing: c.playerCount, up: c.totalUpVotes, down: c.totalDownVotes, creator: c.creatorName, sponsored: c.isSponsored });
+  let token = '';
+  for (let p = 0; p < pages; p++) {
+    let j;
+    try { j = await get(api('apis', `/search-api/omni-search?searchQuery=${encodeURIComponent(query)}&sessionId=${sid}&pageType=all${token ? '&pageToken=' + encodeURIComponent(token) : ''}`)); }
+    catch (e) { if (p === 0) throw e; break; }
+    for (const group of j.searchResults || []) {
+      if (group.contentGroupType !== 'Game') continue;
+      for (const c of group.contents || []) {
+        if (!c.universeId || seen.has(c.universeId)) continue;
+        seen.add(c.universeId);
+        out.push({ id: c.universeId, place: c.rootPlaceId, name: c.name, playing: c.playerCount, up: c.totalUpVotes, down: c.totalDownVotes, creator: c.creatorName || null, sponsored: c.isSponsored });
+      }
     }
+    token = j.nextPageToken;
+    if (!token) break;
   }
   return out.filter((g) => !g.sponsored);
+}
+
+/** Fills in creator and created date on search results (one games API call per 50). */
+export async function addDetails(results) {
+  const d = await getGames(results.map((r) => r.id)).catch(() => []);
+  const by = new Map(d.map((x) => [x.id, x]));
+  return results.map((r) => {
+    const x = by.get(r.id);
+    return x ? { ...r, creator: x.creator?.name || r.creator, created: x.created, playing: x.playing ?? r.playing } : r;
+  });
 }
 
 export async function userByName(name) {
@@ -150,7 +171,7 @@ export async function resolveGame(str) {
     try { return { id: await placeToUniverse(p.value) }; }
     catch { return { id: p.value }; } // probably already a universe id
   }
-  return { results: await search(p.value) };
+  return { results: await addDetails((await search(p.value)).slice(0, 20)) };
 }
 
 /** Full live record for one game, matching the data-job shape. */
