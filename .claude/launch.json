@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "spawnpoint",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/serve.mjs", "5180"],
+      "port": 5180
+    }
+  ]
+}

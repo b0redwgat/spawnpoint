@@ -1,0 +1,58 @@
+name: Update data and deploy
+
+# Every hour: pull the Roblox charts, add a point to each game's player history,
+# and publish the site to GitHub Pages. Also runs when you push or press "Run workflow".
+on:
+  schedule:
+    - cron: '7 * * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      # History lives in the deployed site (data/state.json), so nothing is committed back to the repo.
+      - name: Fetch Roblox data
+        env:
+          PREV_STATE_URL: ${{ steps.pages.outputs.base_url }}/data/state.json
+        run: node scripts/fetch-data.mjs site/data
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+      # GitHub pauses scheduled workflows in repos with no activity for 60 days.
+      # Re-enabling the workflow from inside it keeps the hourly runs going.
+      - name: Keep the hourly schedule alive
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable" || true

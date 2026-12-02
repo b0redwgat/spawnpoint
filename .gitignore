@@ -1,0 +1,8 @@
+# Data is built by GitHub Actions every hour, not committed.
+site/data/
+
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
