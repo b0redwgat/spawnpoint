@@ -1,4 +1,4 @@
-import { html, on, uid } from '../lib/util.js';
+import { html, on, uid, clip } from '../lib/util.js';
 import { short, pct, growth, usd, age, likeRatio } from '../lib/format.js';
 import { loadLatest } from '../lib/data.js';
 import { allTrends, sortTrends, findTrend, roomLabel } from '../lib/trends.js';
@@ -81,7 +81,7 @@ function trendBrief(t) {
     'Top games in it right now:',
     ...t.games.slice(0, 8).map((g) => {
       const lr = likeRatio(g);
-      return `- ${g.name} (by ${g.creator?.name || 'unknown'}): ${short(g.playing)} playing, ${lr != null ? pct(lr) + ' likes' : 'likes unknown'}, ${age(g.created)} old, about ${usd(estimate(g).usdMonth)}/month.${g.desc ? ' "' + g.desc.replace(/\s+/g, ' ').slice(0, 150) + '"' : ''}`;
+      return `- ${g.name} (by ${g.creator?.name || 'unknown'}): ${short(g.playing)} playing, ${lr != null ? pct(lr) + ' likes' : 'likes unknown'}, ${age(g.created)} old, about ${usd(estimate(g).usdMonth)}/month.${g.desc ? ' "' + clip(g.desc.replace(/\s+/g, ' '), 150) + '"' : ''}`;
     }),
   ];
   return lines.join('\n');
@@ -123,6 +123,7 @@ export async function render(el, parts, query) {
         <div class="option-grid" id="types">${loading('Loading trends…')}</div>
         <div class="option-grid" style="margin-top:10px">
           <button class="option own-opt" data-own="1"><span class="opt-ic">${icon('wand')}</span><span><b>My own idea</b><span>Describe it and get a plan for it</span></span></button>
+          <a class="option" href="#/ideas"><span class="opt-ic">${icon('spark')}</span><span><b>Need an idea?</b><span>Ideas from what's blowing up, timed so you're not late</span></span></a>
         </div>
         <div id="idea-box" class="field" style="margin-top:14px">
           <label class="label" for="idea" id="idea-label">Your idea</label>
@@ -252,7 +253,7 @@ export async function render(el, parts, query) {
       idea: state.idea, twist: state.twist, choices: { ...state.choices },
       title: planTitle(md, trend ? `${trend.label} game` : 'My game'), md, checked: [],
     };
-    plan.iconIdea = `${plan.title}, ${trend ? trend.label + ' game' : state.idea.slice(0, 120)}`;
+    plan.iconIdea = `${plan.title}, ${trend ? trend.label + ' game' : clip(state.idea, 120)}`;
     savePlan(plan);
     toast('Saved to My plans');
     el.innerHTML = '';

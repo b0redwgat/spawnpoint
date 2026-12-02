@@ -35,7 +35,7 @@ export async function render(el, parts, query) {
   let shown = PAGE;
 
   el.innerHTML = html`${pageHead({ eyebrow: 'Breakouts', title: 'New games pulling players', lede: 'Young games already getting real players, and fresh hits that other studios have started copying.' })}
-    <div class="section-head" style="margin-bottom:12px"><div><h2 class="h2">Copycat waves</h2><p>A fresh hit, and games from other studios with the same words in the name made since it came out.</p></div></div>
+    <div class="section-head" style="margin-bottom:12px"><div><h2 class="h2">Copycat waves</h2><p>A fresh hit, and games from other studios with the same words in the name made since it came out.</p></div><a class="link-more" href="#/ideas">Still worth copying? →</a></div>
     <div id="waves">${loading('Loading Roblox charts…')}</div>
     <div class="section">
       <div class="section-head" style="margin-bottom:12px"><div><h2 class="h2">New and rising</h2><p id="rise-sub"></p></div><span id="badge"></span></div>

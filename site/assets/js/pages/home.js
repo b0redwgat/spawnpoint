@@ -21,7 +21,7 @@ export async function render(el) {
     </div>
 
     <section>
-      <div class="section-head"><div><h2 class="h2">Copycat waves</h2><p>Fresh hits that other studios have started copying.</p></div><a class="link-more" href="#/breakouts">All breakouts →</a></div>
+      <div class="section-head"><div><h2 class="h2">Copycat waves</h2><p>Fresh hits that other studios have started copying.</p></div><a class="link-more" href="#/ideas">Still worth copying? →</a></div>
       <div id="waves">${loading()}</div>
     </section>
 

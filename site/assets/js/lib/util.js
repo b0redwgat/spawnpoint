@@ -31,6 +31,13 @@ export function on(root, event, selector, fn) {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+/** First n characters, without cutting an emoji in half (a half emoji breaks AI requests). */
+export const clip = (s, n) => {
+  s = String(s ?? '');
+  if (s.length <= n) return s;
+  const c = s.charCodeAt(n - 1);
+  return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+};
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 export const median = (arr) => {
   const a = arr.filter((x) => x != null && !Number.isNaN(x)).sort((x, y) => x - y);

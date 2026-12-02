@@ -16,7 +16,8 @@ const NAV = [
     ],
   },
   {
-    label: 'Make', match: ['make', 'plans', 'plan', 'icons'], items: [
+    label: 'Make', match: ['ideas', 'make', 'plans', 'plan', 'icons'], items: [
+      { href: '#/ideas', ic: 'spark', title: 'Game Ideas', text: 'What to make next, and if you\'d be early or late' },
       { href: '#/make', ic: 'build', title: 'Game Builder', text: 'Pick a trend, get a full build plan' },
       { href: '#/plans', ic: 'list', title: 'My plans', text: 'Saved plans with build steps to tick off' },
       { href: '#/icons', ic: 'image', title: 'Icon Maker', text: 'AI icons and thumbnails, plus a studio' },
@@ -32,7 +33,7 @@ const NAV = [
 
 const ROUTES = {
   '': 'home', search: 'search', mygame: 'mygame', breakouts: 'breakouts', find: 'find', trend: 'trend', charts: 'charts', game: 'game',
-  make: 'make', plans: 'plans', plan: 'plan', icons: 'icons', fpt: 'fpt', doctor: 'doctor', settings: 'settings',
+  ideas: 'ideas', make: 'make', plans: 'plans', plan: 'plan', icons: 'icons', fpt: 'fpt', doctor: 'doctor', settings: 'settings',
 };
 
 function renderNav() {

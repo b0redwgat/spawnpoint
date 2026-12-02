@@ -1,6 +1,8 @@
 // Live Roblox lookups from the browser. Roblox's own API blocks other websites,
 // so requests go through roproxy.com, a public mirror that allows browser calls.
 
+import { clip } from './util.js';
+
 const PROXY = 'roproxy.com';
 const api = (sub, path) => `https://${sub}.${PROXY}${path}`;
 const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
@@ -224,7 +226,7 @@ export async function liveCharts(onProgress = () => {}) {
     };
     g.playing = d?.playing ?? e.playerCount ?? 0;
     g.maturity = e.contentMaturity;
-    g.desc = (g.desc || '').slice(0, 320);
+    g.desc = clip(g.desc, 320);
     return g;
   });
   return {

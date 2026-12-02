@@ -1,4 +1,4 @@
-import { html, raw, on, median, uid } from '../lib/util.js';
+import { html, raw, on, median, uid, clip } from '../lib/util.js';
 import { short, int, pct, ago, daysSince, likeRatio, growth } from '../lib/format.js';
 import { loadLatest } from '../lib/data.js';
 import { allTrends } from '../lib/trends.js';
@@ -318,13 +318,13 @@ export async function render(el, parts, query) {
       `Game: ${g.name} (genre: ${g.g2 || g.g1 || 'unknown'})`,
       `Playing now: ${g.playing}, visits: ${g.visits}, likes: ${likeRatio(g) == null ? 'n/a' : pct(likeRatio(g))} from ${g.up + g.down} votes`,
       `Last updated: ${ago(g.updated)}, created: ${ago(g.created)}, max players: ${g.maxPlayers}`,
-      `Description: ${(g.desc || '').slice(0, 600) || '(empty)'}`,
+      `Description: ${clip(g.desc, 600) || '(empty)'}`,
       '',
       'Checks (status, what we saw):',
       ...checks.map((c) => `- ${c.title}: ${c.status.toUpperCase()} (${c.mine}${c.them ? ', ' + c.them : ''}). ${c.text}`),
       '',
       'Rival games doing better in the same genre:',
-      ...rivals.map((r) => `- ${r.name}: ${r.playing} playing, likes ${likeRatio(r) == null ? 'n/a' : pct(likeRatio(r))}, updated ${ago(r.updated)}, made ${ago(r.created)}. ${String(r.desc || '').replace(/\s+/g, ' ').slice(0, 160)}`),
+      ...rivals.map((r) => `- ${r.name}: ${r.playing} playing, likes ${likeRatio(r) == null ? 'n/a' : pct(likeRatio(r))}, updated ${ago(r.updated)}, made ${ago(r.created)}. ${clip(String(r.desc || '').replace(/\s+/g, ' '), 160)}`),
     ].join('\n');
     try {
       text = await chat([

@@ -1,0 +1,341 @@
+import { html, raw, on } from '../lib/util.js';
+import { short, age } from '../lib/format.js';
+import { loadLatest, onStatus } from '../lib/data.js';
+import { getSettings, setSettings } from '../lib/store.js';
+import { chat, statusText, providerName } from '../lib/ai.js';
+import { img, icon, loading, pageHead, dataBadge, notice, empty } from '../lib/ui.js';
+import * as I from '../lib/ideas.js';
+
+const GROUPS = [
+  ['now', "You'd still be early", 'Copies made in the last week or two are getting players, or nobody has copied it yet.'],
+  ['soon', 'Only if you finish fast', 'Copies still worked a couple of weeks ago. The longer you take, the worse this gets.'],
+];
+
+const makeLink = (text) => `#/make?idea=${encodeURIComponent(text)}`;
+const daysText = (d) => { const n = Math.floor(d); return n < 1 ? 'today' : n === 1 ? '1 day ago' : `${n} days ago`; };
+
+export async function render(el) {
+  let build = Number(getSettings().ideaBuild) || 7;
+  if (!I.BUILD_TIMES.some(([d]) => d === build)) build = 7;
+  let alive = true;
+  let ai = null;
+
+  el.innerHTML = html`${pageHead({
+    eyebrow: 'Game Ideas',
+    title: 'What to make next',
+    lede: "Ideas pulled from games blowing up right now. Each one is checked against the copies already out, so you can see if you'd land early or late.",
+  })}
+    <div class="idea-bar card tight">
+      <div><span class="label" style="margin:0">How long will it take you to make?</span><span class="hint" style="margin:2px 0 0;display:block">Timing is worked out from the day you'd release.</span></div>
+      <div class="seg" id="build">${I.BUILD_TIMES.map(([d, l]) => html`<button data-build="${d}">${l}</button>`)}</div>
+      <span id="badge"></span>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><div><h2 class="h2">Copy a hit while it still pays</h2>
+        <p>Fresh hits and the games other studios made after them. A copy counts as working at 1K+ playing.</p></div></div>
+      <div class="wk-legend idea-legend"><span><i class="c"></i>Copies with 1K+ playing</span><span><i class="f"></i>Copies under 1K</span><span><b class="accent">▲</b> Hit came out</span></div>
+      <div id="prog">${loading('Loading Roblox charts…')}</div>
+      <div id="groups"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><div><h2 class="h2">Fresh mixes</h2>
+        <p>A theme that's hot right now in a game type that's still getting new hits, where nothing on the charts has both yet.</p></div></div>
+      <div id="mixes"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><div><h2 class="h2">Check any idea</h2>
+        <p>Type a name, or have the AI come up with original ones. The AI only writes ideas. The checks under each one come from Roblox data.</p></div></div>
+      <div class="card tight">
+        <form class="idea-ask" id="ask">
+          <input class="input" name="q" placeholder="Game name, e.g. Dig For Dinos" autocomplete="off" aria-label="Game idea name">
+          <button class="btn" type="submit">${icon('check')} Check it</button>
+          <span class="faint idea-or">or</span>
+          <button class="btn primary" type="button" id="ai-go">${icon('wand')} Get 6 AI ideas</button>
+        </form>
+      </div>
+      <div id="ai-status"></div>
+      <div id="checked" class="idea-results"></div>
+    </div>`.s;
+
+  const $ = (s) => el.querySelector(s);
+  const paintBuild = () => el.querySelectorAll('#build button').forEach((b) => b.classList.toggle('on', Number(b.dataset.build) === build));
+  paintBuild();
+
+  const off = onStatus((s) => { const t = $('#prog .loading-text'); if (t && s) t.textContent = s; });
+  let latest;
+  try { latest = await loadLatest(); } catch (e) { off(); $('#prog').innerHTML = empty('Could not load Roblox data', e.message).s; return; }
+  off();
+  if (!alive) return;
+  $('#badge').innerHTML = dataBadge(latest).s;
+
+  const themes = I.hotThemes(latest);
+  const formats = I.hotFormats(latest);
+  const cands = I.candidates(latest);
+
+  // ---------- name checks, run when a row scrolls into view ----------
+  const watcher = 'IntersectionObserver' in window
+    ? new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) { watcher.unobserve(e.target); runCheck(e.target); } }, { rootMargin: '200px' })
+    : null;
+  const watch = (root) => root.querySelectorAll('[data-check]:not([data-done])').forEach((n) => (watcher ? watcher.observe(n) : runCheck(n)));
+  function runCheck(n) {
+    n.dataset.done = '1';
+    I.checkName(n.dataset.check, n.dataset.word || null).then((r) => {
+      if (!n.isConnected) return;
+      n.outerHTML = nameChip(r).s;
+    }, () => { if (n.isConnected) n.outerHTML = html`<span class="pill idea-check" title="Roblox search didn't answer">Couldn't check</span>`.s; });
+  }
+
+  // ---------- section 1: timed copies ----------
+  const groupsEl = $('#groups');
+  const progEl = $('#prog');
+  let done = 0;
+
+  const drawGroups = () => {
+    const graded = cands.filter((c) => c.grade);
+    const pending = cands.length - graded.length;
+    progEl.innerHTML = pending
+      ? html`<div class="idea-prog"><span class="spinner"></span>Checked ${done} of ${cands.length} hits on Roblox. Better ones move to the top as they come in.</div>`.s
+      : '';
+    const by = (a, b) => a.grade.v.rank - b.grade.v.rank || b.hit.playing - a.hit.playing;
+    // Hits with no name to swap and no copies yet are a short list, not a wall of empty cards.
+    const bare = (c) => c.grade.v.key === 'first' && !c.ideas?.length;
+    const parts = GROUPS.map(([key, title, sub]) => {
+      const list = graded.filter((c) => c.grade.v.group === key && !bare(c)).sort(by);
+      if (!list.length) return '';
+      return html`<div class="idea-group"><div class="idea-group-head"><h3 class="h3">${title}</h3><span class="faint">${sub}</span></div>
+        <div class="idea-list">${list.map(card)}</div></div>`;
+    });
+    const fresh = graded.filter(bare).sort((a, b) => b.hit.playing - a.hit.playing);
+    if (fresh.length) {
+      parts.splice(1, 0, html`<div class="idea-group"><div class="idea-group-head"><h3 class="h3">Nobody has copied these yet</h3><span class="faint">Big fresh games with almost no copies by name. You'd be one of the first, but there's no proof copies work yet.</span></div>
+        <div class="card flush idea-fresh">${fresh.map((c) => html`<div class="idea-row">
+          <a class="late-row" href="#/game/${c.hit.id}">${img(c.hit.icon)}<span class="late-name"><b>${c.hit.name}</b>
+            <span class="faint">${short(c.hit.playing)} playing · out ${daysText(I.daysOld(c.hit) ?? 0)} · ${c.grade.list.length ? `${c.grade.list.length} ${c.grade.list.length === 1 ? 'copy' : 'copies'}${c.grade.working.length ? `, ${c.grade.working.length} with 1K+` : ''}` : 'no copies found'}</span></span></a>
+          <a class="btn sm ghost" href="${makeLink(`A game like “${I.clean(c.hit.name)}” (${short(c.hit.playing)} playing, came out ${daysText(I.daysOld(c.hit) ?? 0)}), with my own twist.`)}">Plan a game like it ${icon('arrow')}</a>
+        </div>`)}</div></div>`);
+    }
+    const late = graded.filter((c) => c.grade.v.group === 'late').sort(by);
+    if (late.length) {
+      parts.push(html`<details class="late-list card tight"><summary><b>Too late to copy</b> <span class="faint">${late.length} hit${late.length === 1 ? '' : 's'} where new copies aren't getting players</span></summary>
+        ${late.map((c) => html`<a class="late-row" href="#/game/${c.hit.id}">${img(c.hit.icon)}<span class="late-name"><b>${c.hit.name}</b><span class="faint">${c.grade.why}</span></span><span class="pill down">${c.grade.v.text}</span></a>`)}</details>`);
+    }
+    if (!pending && !graded.length) parts.push(empty('No hits to check', 'Nothing fresh on the charts has enough players right now.'));
+    const open = groupsEl.querySelector('.late-list')?.open;
+    groupsEl.innerHTML = html`${parts}`.s;
+    if (open) groupsEl.querySelector('.late-list')?.setAttribute('open', '');
+    watch(groupsEl);
+  };
+
+  const regrade = () => { for (const c of cands) if (c.copies) c.grade = I.grade(c.hit, c.copies, build); };
+
+  drawGroups();
+  for (const c of cands) {
+    I.findCopies(c, latest).then((r) => { c.copies = r.copies; c.searched = r.searched; }, () => { c.copies = c.chart; })
+      .then(() => {
+        if (!alive) return;
+        c.grade = I.grade(c.hit, c.copies, build);
+        c.ideas = I.nameIdeas(c, c.copies, themes, latest, 4);
+        done++;
+        drawGroups();
+      });
+  }
+
+  // ---------- section 2: mixes ----------
+  const mixList = I.mixes(latest, themes, formats, 8);
+  $('#mixes').innerHTML = mixList.length
+    ? html`<div class="card flush idea-mixes">${mixList.map((m) => html`<div class="idea-row">
+        <div class="idea-name"><b>${m.name}</b>
+          <span class="faint">${m.theme.word}: ${quoteName(m.theme.src.name)} is ${Math.floor(m.theme.days)} days old with ${short(m.theme.src.playing)} playing · ${m.format.label}: ${m.format.young.length} game${m.format.young.length === 1 ? '' : 's'} under 2 months old with 1K+, newest ${daysText(m.format.newestDays)}</span></div>
+        <span class="pill ${m.strong ? 'up' : ''}" title="${m.strong ? 'Both the theme and the game type had a new hit in the last 3 weeks' : 'One side is a few weeks old'}">${m.strong ? 'Both fresh' : 'Older trend'}</span>
+        <span class="pill idea-check" data-check="${m.name}" data-word="${m.theme.word}">Checking name…</span>
+        <a class="btn sm ghost" href="${makeLink(`${m.name}. A ${m.format.label} game about ${I.plural(m.theme.word).toLowerCase()}. ${m.theme.word} games like “${I.clean(m.theme.src.name)}” are getting players right now, and new ${m.format.label} games are still landing.`)}">Plan it ${icon('arrow')}</a>
+      </div>`)}</div>`.s
+    : html`<div class="card tight muted" style="font-size:14px">No clean mixes right now: the hot themes are already in every game type that's still getting new hits.</div>`.s;
+  watch($('#mixes'));
+
+  // ---------- section 3: check an idea / AI ideas ----------
+  const checkedEl = $('#checked');
+  const graded = () => cands.filter((c) => c.grade);
+
+  function addResult(idea, { top = false } = {}) {
+    const rel = I.relate(idea, { themes, formats, graded: graded() });
+    const box = document.createElement('div');
+    box.className = 'card tight idea-result';
+    box.innerHTML = html`<div class="spread" style="align-items:flex-start;gap:10px"><b class="idea-title">${idea.name}</b><span class="pill" data-verdict>Checking…</span></div>
+      ${idea.what ? html`<p class="idea-what">${idea.what}${idea.why ? html` <span class="faint">${idea.why}</span>` : ''}</p>` : ''}
+      <ul class="idea-why">
+        ${rel.good.map((l) => html`<li class="good">${l}</li>`)}
+        ${rel.warn.map((l) => html`<li class="warn">${l}</li>`)}
+        ${rel.bad.map((l) => html`<li class="bad">${l}</li>`)}
+        ${!rel.good.length && !rel.warn.length && !rel.bad.length ? html`<li>Nothing like it on the charts right now. That could be a gap, or a sign nobody wants it.</li>` : ''}
+      </ul>
+      <div class="row idea-result-foot"><span class="pill idea-check" data-check="${idea.name}">Checking name…</span>
+        <a class="btn sm ghost" href="${makeLink(idea.what ? `${idea.name}. ${idea.what}` : idea.name)}">Plan it ${icon('arrow')}</a></div>`.s;
+    if (top) checkedEl.prepend(box); else checkedEl.append(box);
+    const v = box.querySelector('[data-verdict]');
+    I.checkName(idea.name).then((r) => {
+      const taken = r.exact.find((g) => g.playing >= I.WORKING);
+      const [cls, text, tip] = taken ? ['down', 'Taken', `“${taken.name}” already has ${short(taken.playing)} playing`]
+        : rel.bad.length && !rel.good.length ? ['down', 'Late trend', 'It leans on a wave where new copies stopped getting players']
+          : rel.good.length && rel.bad.length ? ['warn', 'Mixed', 'Part of it is hot, part of it is played out']
+          : rel.warn.length ? ['warn', 'Be quick', 'It rides a wave that is about to close']
+            : rel.good.length ? ['up', 'Rides a trend', 'It uses something that is getting players right now']
+              : ['', 'Untested', 'No game on the charts is like it'];
+      v.className = `pill ${cls}`;
+      v.textContent = text;
+      v.title = tip;
+    }, () => { v.textContent = 'Not checked'; });
+    watch(box);
+  }
+
+  on(el, 'submit', '#ask', (e, form) => {
+    e.preventDefault();
+    const q = form.q.value.trim();
+    if (!q) return;
+    addResult({ name: q }, { top: true });
+    form.q.value = '';
+  });
+
+  on(el, 'click', '#ai-go', async (e, btn) => {
+    if (ai) return;
+    btn.disabled = true;
+    const status = $('#ai-status');
+    const ac = ai = new AbortController();
+    status.innerHTML = html`<div class="idea-prog"><span class="spinner"></span><span id="ai-st">Asking ${providerName()} for ideas…</span><button class="btn sm ghost" id="ai-stop">${icon('stop')} Stop</button></div>`.s;
+    status.querySelector('#ai-stop').addEventListener('click', () => ac.abort());
+    let text = '';
+    try {
+      text = await chat([
+        { role: 'system', content: 'You come up with Roblox game ideas for a solo developer. You know what gets clicks on Roblox: short names, one clear thing to do, a creature or object people already like. Plain words, no hype.' },
+        { role: 'user', content: aiPrompt({ latest, themes, formats, graded: graded(), build }) },
+      ], {
+        signal: ac.signal,
+        onStatus: (st) => { const s = status.querySelector('#ai-st'); if (s) s.textContent = `Asking ${providerName()} for ideas · ${statusText(st)}`; },
+      });
+    } catch (err) {
+      ai = null;
+      btn.disabled = false;
+      if (!alive) return;
+      status.innerHTML = notice(err.name === 'AbortError' ? 'Stopped.' : err.message, { kind: 'warn', ic: 'alert' }).s;
+      return;
+    }
+    ai = null;
+    btn.disabled = false;
+    if (!alive) return;
+    const ideas = I.parseAiIdeas(text);
+    if (!ideas.length) {
+      status.innerHTML = notice(html`The AI didn't answer in the format asked for. Try again, or put a stronger model in <a href="#/settings">Settings</a>.`, { kind: 'warn', ic: 'alert' }).s;
+      return;
+    }
+    status.innerHTML = '';
+    for (const idea of ideas.reverse()) addResult(idea, { top: true });
+  });
+
+  on(el, 'click', '#build button', (e, b) => {
+    build = Number(b.dataset.build);
+    setSettings({ ideaBuild: build });
+    paintBuild();
+    regrade();
+    drawGroups();
+  });
+
+  return () => { alive = false; ai?.abort(); watcher?.disconnect(); };
+}
+
+const quoteName = (s) => `“${I.clean(s) || s}”`;
+
+function nameChip(r) {
+  const taken = r.exact[0];
+  if (taken) {
+    const big = taken.playing >= I.WORKING;
+    return html`<a class="pill ${big ? 'down' : 'warn'} idea-check" href="#/game/${taken.id}" title="${taken.name}">${big ? 'Taken' : 'Name used'} · ${short(taken.playing)} playing</a>`;
+  }
+  const close = r.close[0];
+  if (close) return html`<a class="pill warn idea-check" href="#/game/${close.id}" title="${close.name}">Close: ${I.clean(close.name) || close.name} · ${short(close.playing)}</a>`;
+  return html`<span class="pill up idea-check" title="No game with these words came up in Roblox search">Name's free</span>`;
+}
+
+function card(c) {
+  const g = c.grade;
+  const hit = c.hit;
+  const f = c.frame;
+  const hitWeek = Math.floor((I.daysOld(hit) ?? 9999) / 7);
+  const hitCol = hitWeek < 8 ? 7 - hitWeek : -1;
+  const max = Math.max(1, ...g.weeks.map((w) => w.w + w.n));
+  const third = g.newest
+    ? html`<div><b>${Math.floor(g.newest.d)}d</b><span>since the newest 1K+ copy</span></div>`
+    : html`<div><b>${age(hit.created)}</b><span>since the hit came out</span></div>`;
+  const side = I.copySide(c.copies || []);
+  const winSide = side === 'verb' ? 'the action' : side === 'subject' ? 'the ending' : '';
+  const ideas = c.ideas || [];
+
+  return html`<div class="card idea-card">
+    <div class="idea-top">
+      <a class="wave-hit" href="#/game/${hit.id}">${img(hit.icon)}
+        <div style="min-width:0"><span class="gname">${hit.name}</span>
+          <span class="gsub">${short(hit.playing)} playing · made ${hit.created ? age(hit.created) : '?'} ago${f ? ` · “${I.frameText(f, 'subject')}”` : ''}</span></div></a>
+      <span class="pill ${g.v.cls}">${g.v.text}</span>
+    </div>
+    <div class="wave-nums">
+      <div><b>${g.list.length}</b><span>copies found</span></div>
+      <div><b>${g.working.length}</b><span>with 1K+ playing</span></div>
+      ${third}
+    </div>
+    <ul class="idea-why">${g.lines.map((l) => html`<li>${l}</li>`)}</ul>
+    ${g.list.length >= 3 ? html`<div>
+      <div class="weeks w8">${g.weeks.map((w, i) => {
+        const ago = 7 - i;
+        const when = ago === 0 ? 'This week' : ago === 1 ? 'Last week' : `${ago} weeks ago`;
+        return html`<div class="wk" title="${`${when}: ${w.w} copies with 1K+ playing, ${w.n} under 1K`}">
+          <span class="wk-n">${w.w + w.n || ''}</span>
+          ${w.n ? html`<i class="f" style="height:${(w.n / max) * 70}%"></i>` : ''}
+          ${w.w ? html`<i class="c" style="height:${(w.w / max) * 70}%"></i>` : ''}
+        </div>`;
+      })}</div>
+      ${hitCol >= 0 ? html`<div class="wk-marks w8">${g.weeks.map((_, i) => html`<span>${i === hitCol ? html`<b title="The hit came out this week">▲</b>` : ''}</span>`)}</div>` : ''}
+      <div class="wk-axis"><span>8 weeks ago</span><span>This week</span></div>
+    </div>` : ''}
+    ${ideas.length ? html`<div class="idea-rows">
+      <div class="idea-rows-head"><span class="label" style="margin:0">Same shape, not used by the copies we found</span>${winSide ? html`<span class="faint">Copies that got players mostly change ${winSide}</span>` : ''}</div>
+      ${ideas.map((x) => html`<div class="idea-row">
+        <div class="idea-name"><b>${x.name}</b></div>
+        <span class="pill idea-check" data-check="${x.name}" data-word="${x.word}">Checking name…</span>
+        <a class="btn sm ghost" href="${makeLink(`${x.name}. Same idea as “${I.clean(hit.name)}” (${short(hit.playing)} playing right now), with ${x.axis === 'verb' ? `“${x.word}” as the thing you do` : `${I.plural(x.word).toLowerCase()} instead`}. Keep what makes the original fun.`)}">Plan it ${icon('arrow')}</a>
+      </div>`)}
+    </div>` : html`<div class="idea-rows"><div class="idea-row">
+      <div class="idea-name"><span class="faint">${f ? 'No good swaps left in this name.' : 'This name has no word to swap, so the idea is your own spin on it.'}</span></div>
+      <a class="btn sm ghost" href="${makeLink(`A game like “${I.clean(hit.name)}” (${short(hit.playing)} playing, came out ${hit.created ? age(hit.created) + ' ago' : 'recently'}), with my own twist.`)}">Plan a game like it ${icon('arrow')}</a>
+    </div></div>`}
+  </div>`;
+}
+
+function aiPrompt({ latest, themes, formats, graded, build }) {
+  const q = (s) => `"${I.clean(s) || s}"`;
+  const fresh = graded.filter((c) => c.grade.v.key === 'first').slice(0, 6);
+  const paying = graded.filter((c) => c.grade.v.key === 'go' || c.grade.v.key === 'hurry').slice(0, 5);
+  const over = graded.filter((c) => c.grade.v.group === 'late').slice(0, 5);
+  const day = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const lines = [
+    `Today is ${day}. The developer works alone and has about ${I.buildLabel(build)} to build the game.`,
+    '',
+    'What is happening on Roblox right now (from the charts and Roblox search):',
+    fresh.length ? 'Fresh hits almost nobody has copied yet:' : '',
+    ...fresh.map((c) => `- ${q(c.hit.name)}: ${short(c.hit.playing)} playing, ${Math.floor(I.daysOld(c.hit) ?? 0)} days old`),
+    paying.length ? 'Copycat waves where new copies still get players:' : '',
+    ...paying.map((c) => `- ${q(c.hit.name)}${c.grade.newest ? `, newest working copy ${q(c.grade.newest.name)} (${short(c.grade.newest.playing)} playing, ${Math.floor(c.grade.newest.d)} days old)` : ''}`),
+    over.length ? 'Waves that are over (new copies get nobody), avoid these:' : '',
+    ...over.map((c) => `- ${q(c.hit.name)}`),
+    `Themes getting players: ${themes.slice(0, 10).map((t) => t.word).join(', ')}`,
+    `Game types still getting new hits: ${formats.filter((f) => !f.frame).slice(0, 6).map((f) => `${f.label} (${f.young.length} under 2 months old with 1K+ playing)`).join(', ')}`,
+    `Name shapes landing lately: ${formats.filter((f) => f.frame).slice(0, 4).map((f) => `"${f.label}"`).join(', ') || 'none'}`,
+    `Biggest games on the charts: ${latest.games.slice().sort((a, b) => b.playing - a.playing).slice(0, 6).map((g) => q(g.name)).join(', ')}`,
+  ].filter((l) => l !== '');
+  return `${lines.join('\n')}
+
+Write 6 original Roblox game ideas this developer could build in ${I.buildLabel(build)}. Mix what is working above in a new way. Don't copy a game listed above, and don't use the waves that are over. Names should be short and clickable like the ones above (2 to 4 words).
+One idea per line, exactly like this, with no other text:
+Name | what you do, in one sentence | why players would click it, in one sentence`;
+}
