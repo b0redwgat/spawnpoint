@@ -6,33 +6,10 @@ import { estimate } from '../lib/earnings.js';
 import { claudeBox, claudePrompt, hasMarkdown, LOST_FORMAT } from '../lib/claude.js';
 import { icon, img, loading, pageHead, notice, toast } from '../lib/ui.js';
 import { planView, savePlan, planTitle, getPlan } from './plan.js';
+import { buildDays, buildLabel } from '../lib/copies.js';
 
-const CHOICES = {
-  scope: {
-    label: 'How big?',
-    opts: [
-      { id: 'small', label: 'Small', text: 'Playable in a weekend or two', prompt: 'a small first version a solo dev can ship in 1-2 weekends; 10-14 build steps' },
-      { id: 'medium', label: 'Medium', text: 'About a month of evenings', prompt: 'a solid version a solo dev can ship in about a month of evenings; 16-22 build steps' },
-      { id: 'big', label: 'Big', text: 'A few months, room to grow', prompt: 'a bigger game built over 2-3 months, launched early and updated weekly; 22-30 build steps grouped by phase' },
-    ],
-  },
-  exp: {
-    label: 'Your scripting',
-    opts: [
-      { id: 'new', label: 'New to Luau', text: 'Explain every script', prompt: 'is new to Luau: keep scripts short, comment almost every line, and say exactly where each script goes in Explorer' },
-      { id: 'some', label: 'Some', text: 'Normal code, short notes', prompt: 'knows some Luau: normal code with short comments' },
-      { id: 'pro', label: 'Comfortable', text: 'Skip the basics', prompt: 'is comfortable with Luau: use ModuleScripts and clean structure, skip basics' },
-    ],
-  },
-  money: {
-    label: 'Monetization',
-    opts: [
-      { id: 'fair', label: 'Fair', text: 'Cosmetics and gentle boosts', prompt: 'fair: cosmetics, convenience and small boosts, nothing that blocks free players' },
-      { id: 'balanced', label: 'Balanced', text: 'What most top games do', prompt: 'balanced: the mix of game passes and developer products that top games in this genre use' },
-      { id: 'max', label: 'Max earnings', text: 'Aggressive, not pay-to-win', prompt: 'aggressive: strong developer products, limited-time offers and a premium pass, but never pay-to-win against other players' },
-    ],
-  },
-};
+// Build steps per build time, so the plan fits what can ship before the trend moves on.
+const STEPS = { 3: '8-10', 7: '10-14', 14: '14-18', 30: '18-24' };
 
 const SYSTEM = `You are a senior Roblox game designer and Luau scripter. You help one solo developer plan a game they can actually finish and launch.
 Write plain, direct English. Short sentences. No hype, no emojis, no filler.
@@ -54,13 +31,13 @@ The 30-second loop as a numbered list, then what keeps players coming back tomor
 Bullets: what players unlock, in order, and roughly how long each takes.
 
 ## Monetization
-A table with columns: Item | Type | Robux | Why players buy it. Use Game Pass or Developer Product. Realistic Robux prices (25-1500). Then one line on Premium Payouts.
+A table with columns: Item | Type | Robux | Why players buy it. Use the kind of game passes and developer products that Roblox games like this usually sell. Nothing that makes a paying player beat free players. Realistic Robux prices (25-1500). Then one line on Premium Payouts.
 
 ## Build plan
 Group steps under "### " phase headings. Every step is a checklist item written as "- [ ] " and is a concrete task doable in one sitting.
 
 ## Starter scripts
-2 or 3 complete, working Luau scripts in \`\`\`lua code fences. Before each, say where it goes in Explorer (for example ServerScriptService > Leaderstats). Use modern APIs only: task.wait, task.spawn, Players.PlayerAdded, DataStoreService with pcall, RemoteEvents in ReplicatedStorage. Never use wait(), spawn() or deprecated APIs. Validate everything a client sends on the server.
+2 or 3 complete, working Luau scripts in \`\`\`lua code fences. Before each, say where it goes in Explorer (for example ServerScriptService > Leaderstats). Normal code with short comments. Use modern APIs only: task.wait, task.spawn, Players.PlayerAdded, DataStoreService with pcall, RemoteEvents in ReplicatedStorage. Never use wait(), spawn() or deprecated APIs. Validate everything a client sends on the server.
 
 ## Icon and thumbnail ideas
 3 icon concepts (main subject, expression, background colour) and 2 thumbnail scenes.
@@ -86,15 +63,12 @@ function trendBrief(t) {
   return lines.join('\n');
 }
 
-function userPrompt({ trend, idea, choices, twist }) {
-  const c = Object.fromEntries(Object.entries(choices).map(([k, id]) => [k, CHOICES[k].opts.find((o) => o.id === id)]));
+function userPrompt({ trend, idea, twist, build }) {
   return [
     trend ? `Make a game plan for a new game in this game type.\n\n${trendBrief(trend)}\n\nThe new game must be clearly its own thing, not a copy of the games above.` : `Make a game plan for this idea:\n\n${idea}`,
     trend && idea ? `\nThe developer's own idea for it: ${idea}` : '',
     twist ? `\nTheir twist: ${twist}` : '',
-    `\nScope: ${c.scope.prompt}.`,
-    `The developer ${c.exp.prompt}.`,
-    `Monetization style: ${c.money.prompt}.`,
+    `\nBuild time: ${buildLabel(build)}. One developer building with Claude's help, racing to publish while the trend is still fresh. Plan a first version that can really be published in ${buildLabel(build)}, in ${STEPS[build] || '10-14'} build steps. Anything bigger goes in updates after launch.`,
   ].filter(Boolean).join('\n');
 }
 
@@ -106,8 +80,8 @@ export async function render(el, parts, query) {
     idea: again?.idea || query.get('idea') || '',
     twist: again?.twist || '',
     sort: 'fastest',
-    choices: { scope: 'medium', exp: 'some', money: 'balanced', ...(again?.choices || {}) },
   };
+  const build = buildDays();
   if (state.idea && !state.trendKey) state.own = true;
   let latest = null;
 
@@ -130,19 +104,12 @@ export async function render(el, parts, query) {
       </div>
 
       <div class="card" style="margin-top:16px">
-        <div class="step-label" style="margin-bottom:14px"><span class="mono accent">02</span> A few choices</div>
-        <div class="grid g3">${Object.entries(CHOICES).map(([k, c]) => html`<div>
-          <div class="label">${c.label}</div>
-          <div class="seg seg-full" data-choice="${k}">${c.opts.map((o) => html`<button data-v="${o.id}">${o.label}</button>`)}</div>
-          <div class="hint" data-hint="${k}"></div></div>`)}</div>
-        <div class="field" style="margin-top:18px">
-          <label class="label" for="twist">Your twist <span class="faint" style="font-weight:500">(optional)</span></label>
-          <input class="input" id="twist" placeholder="e.g. it's underwater, co-op only, everything is a cat" value="${state.twist}">
-        </div>
+        <label class="step-label" for="twist" style="display:block;margin-bottom:14px"><span class="mono accent">02</span> Your twist <span class="faint" style="font-weight:500">(optional)</span></label>
+        <input class="input" id="twist" placeholder="e.g. it's underwater, co-op only, everything is a cat" value="${state.twist}">
       </div>
 
       <div class="spread wrap-ok" style="margin-top:18px;flex-wrap:wrap">
-        <span class="hint" style="margin:0">${icon('copy', 'width="13" height="13" style="vertical-align:-2px"')} Copies a prompt to paste into Claude. Paste the answer back to save it as a plan.</span>
+        <span class="hint" style="margin:0">${icon('copy', 'width="13" height="13" style="vertical-align:-2px"')} Copies a prompt to paste into Claude, sized for a ${buildLabel(build)} build (the same build time the <a class="accent" href="#/breakouts">copy waves</a> use). Paste the answer back to save it as a plan.</span>
         <button class="btn primary lg" id="go">Copy prompt for Claude ${icon('arrow')}</button>
       </div>
     </div>
@@ -150,13 +117,6 @@ export async function render(el, parts, query) {
 
   const typesEl = el.querySelector('#types');
   const ideaBox = el.querySelector('#idea-box');
-
-  const drawChoices = () => {
-    for (const [k, c] of Object.entries(CHOICES)) {
-      el.querySelectorAll(`[data-choice="${k}"] button`).forEach((b) => b.classList.toggle('on', b.dataset.v === state.choices[k]));
-      el.querySelector(`[data-hint="${k}"]`).textContent = c.opts.find((o) => o.id === state.choices[k])?.text || '';
-    }
-  };
 
   const drawTypes = () => {
     el.querySelectorAll('#tsort button').forEach((b) => b.classList.toggle('on', b.dataset.s === state.sort));
@@ -177,7 +137,6 @@ export async function render(el, parts, query) {
     })}`.s;
   };
 
-  drawChoices();
   drawTypes();
   loadLatest().then((l) => { latest = l; el.querySelector('#tsort [data-s="fastest"]').textContent = fastestLabel(l); drawTypes(); }).catch((e) => {
     typesEl.innerHTML = notice(`Could not load trends (${e.message}). You can still use your own idea.`, { kind: 'warn', ic: 'alert' }).s;
@@ -187,7 +146,6 @@ export async function render(el, parts, query) {
   on(el, 'click', '#tsort button', (e, b) => { state.sort = b.dataset.s; drawTypes(); });
   on(el, 'click', '.option[data-key]', (e, b) => { state.trendKey = b.dataset.key; state.own = false; drawTypes(); });
   on(el, 'click', '.own-opt', () => { state.own = true; state.trendKey = null; drawTypes(); el.querySelector('#idea').focus(); });
-  on(el, 'click', '[data-choice] button', (e, b) => { state.choices[b.closest('[data-choice]').dataset.choice] = b.dataset.v; drawChoices(); });
 
   el.querySelector('#go').addEventListener('click', () => {
     state.idea = el.querySelector('#idea').value.trim();
@@ -200,14 +158,13 @@ export async function render(el, parts, query) {
     // No await before claudeBox: the copy has to happen inside the click.
     const builder = el.querySelector('#builder');
     const result = el.querySelector('#result');
-    const size = CHOICES.scope.opts.find((o) => o.id === state.choices.scope)?.label || '';
     builder.classList.add('hide');
     result.innerHTML = html`<div class="gen-bar">
-        <span style="min-width:0"><b>${trend ? `${trend.label} game` : 'Your idea'}</b> <span class="muted">· ${size}</span></span>
-        <button class="btn sm ghost" id="back">${icon('back')} Change choices</button>
+        <span style="min-width:0"><b>${trend ? `${trend.label} game` : 'Your idea'}</b> <span class="muted">· ${buildLabel(build)} build</span></span>
+        <button class="btn sm ghost" id="back">${icon('back')} Back</button>
       </div><div id="cbox"></div>`.s;
     claudeBox(result.querySelector('#cbox'), {
-      prompt: claudePrompt(SYSTEM, userPrompt({ trend, idea: state.idea, choices: state.choices, twist: state.twist })),
+      prompt: claudePrompt(SYSTEM, userPrompt({ trend, idea: state.idea, twist: state.twist, build })),
       sub: trend ? `Paste it into a new Claude chat. It has today's numbers for ${trend.label} games in it.` : 'Paste it into a new Claude chat with Ctrl+V.',
       paste: {
         label: "Like the plan? Paste Claude's answer here to save it",
@@ -226,7 +183,7 @@ export async function render(el, parts, query) {
     const plan = {
       id: uid(), created: Date.now(), updated: Date.now(), source: trend ? 'trend' : 'idea',
       trendKey: trend?.key || null, trendLabel: trend?.label || null,
-      idea: state.idea, twist: state.twist, choices: { ...state.choices },
+      idea: state.idea, twist: state.twist, build,
       title: planTitle(md, trend ? `${trend.label} game` : 'My game'), md, checked: [],
     };
     plan.iconIdea = `${plan.title}, ${trend ? trend.label + ' game' : clip(state.idea, 120)}`;
