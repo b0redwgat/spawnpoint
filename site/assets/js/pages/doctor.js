@@ -3,7 +3,7 @@ import { short, int, pct, ago, daysSince, likeRatio, growth } from '../lib/forma
 import { loadLatest } from '../lib/data.js';
 import { allTrends } from '../lib/trends.js';
 import { liveGame, getThumbs, getPasses, getBadgeCount, gameUrl } from '../lib/roblox.js';
-import { loadImage, features, standOut } from '../lib/analyze.js';
+import { loadImage, labGrid, rankRow, ordinal } from '../lib/analyze.js';
 import { scoreRing } from '../lib/charts.js';
 import { claudeBox, claudePrompt, hasMarkdown, LOST_FORMAT } from '../lib/claude.js';
 import { renderMarkdown } from '../lib/md.js';
@@ -22,7 +22,7 @@ export async function render(el, parts, query) {
   function start() {
     const box = fresh();
     const mine = myGames().slice(0, 4);
-    box.innerHTML = html`${pageHead({ eyebrow: 'Game Doctor', title: 'Why doesn’t my game have players?', lede: 'Paste a game. It gets compared with the games just above it in its genre, and the check costing it the most players goes on top.', center: true })}
+    box.innerHTML = html`${pageHead({ eyebrow: 'Game Doctor', title: 'Why doesn’t my game have players?', lede: 'Paste a game. It gets compared with the games just above it in its genre, and the most important thing it falls short on goes on top.', center: true })}
       <div class="doctor-find"><div id="finder"></div>
         ${mine.length ? html`<div class="row wrap-ok" style="justify-content:center;flex-wrap:wrap;margin-top:14px">${mine.map((g) => html`<button class="btn ghost" data-mine="${g.id}">${img(g.icon, 'gicon', '')} Check ${g.name}</button>`)}</div>` : ''}
       </div>`.s;
@@ -58,7 +58,7 @@ export async function render(el, parts, query) {
       return { thumbs, passes, badges };
     };
     const [mineX, ...rivalX] = await Promise.all([extra(g), ...rivals.map(extra)]);
-    const [mineF, ...rivalF] = await Promise.all([g, ...rivals].map((x) => (x.icon ? loadImage(x.icon).then(features).catch(() => null) : null)));
+    const [mineF, ...rivalF] = await Promise.all([g, ...rivals].map((x) => (x.icon ? loadImage(x.icon).then((im) => labGrid(im)).catch(() => null) : null)));
     if (my.signal.aborted) return;
 
     const keywords = latest ? allTrends(latest).keywords.slice(0, 40) : [];
@@ -74,14 +74,23 @@ export async function render(el, parts, query) {
     const same = pool.filter((x) => genre && (x.g2 === genre || x.g1 === genre));
     let out = same.filter((x) => x.playing > Math.max(g.playing * 1.5, 50)).sort((a, b) => a.playing - b.playing).slice(0, 4);
     if (out.length < 4) {
+      // Only games that really are above you, so "the games above you" stays true.
       const ids = new Set(out.map((x) => x.id));
-      out.push(...same.filter((x) => !ids.has(x.id)).sort((a, b) => b.playing - a.playing).slice(0, 4 - out.length));
+      out.push(...same.filter((x) => !ids.has(x.id) && x.playing > g.playing).sort((a, b) => a.playing - b.playing).slice(0, 4 - out.length));
     }
     if (out.length < 4) {
       const ids = new Set(out.map((x) => x.id));
       out.push(...pool.filter((x) => !ids.has(x.id) && x.playing > g.playing).sort((a, b) => a.playing - b.playing).slice(0, 4 - out.length));
     }
     return out.sort((a, b) => b.playing - a.playing);
+  }
+
+  function rivalHint(g, rivals) {
+    const genre = g.g2 || g.g1;
+    const inGenre = (r) => genre && (r.g2 === genre || r.g1 === genre);
+    if (!genre) return 'Picked from games with more players than you. Your game has no genre set.';
+    if (rivals.every(inGenre)) return `Picked from ${genre} games with more players than you.`;
+    return `Picked from games with more players than you. Too few ${genre} games are above you on the charts, so some are from other genres.`;
   }
 
   // ---------- checks ----------
@@ -92,18 +101,19 @@ export async function render(el, parts, query) {
     const name = g.name;
 
     // 1. Icon
-    const rfs = rf.filter(Boolean);
-    if (mf) {
-      const me = standOut(mf, rfs);
-      const them = rf.map((f, i) => (f ? standOut(f, [mf, ...rf.filter((x, j) => x && j !== i)]).score : null));
-      const tm = med(them);
-      const st = me.score >= 65 && (tm == null || me.score >= tm - 8) ? 'pass' : me.score >= 45 ? 'warn' : 'fail';
-      add({ key: 'icon', weight: 10, status: st, title: 'Icon stands out',
-        text: st === 'pass' ? 'Your icon holds its own next to your rivals.' : 'Your icon is the first thing anyone sees. Right now it blends in next to the games beating you.',
-        mine: `${me.score}/100`, them: tm == null ? '' : `rivals ${Math.round(tm)}`,
+    const ranks = mf ? rankRow([mf, ...rf]) : [];
+    const n = ranks.filter(Boolean).length;
+    if (mf && n >= 2) {
+      // Ranked against the rivals' icons, not a fixed scale.
+      const r = ranks[0].rank.pull;
+      const top = rivals[ranks.findIndex((x) => x && x.rank.pull === 1) - 1];
+      const st = r === 1 || r < Math.ceil(n / 2) ? 'pass' : r === Math.ceil(n / 2) ? 'warn' : 'fail';
+      add({ key: 'icon', weight: 10, status: st, title: 'Icon catches the eye',
+        text: st === 'pass' ? `Next to your ${n - 1} rivals, your icon catches the eye more than ${n - r} of them.` : `Your icon is the first thing anyone sees, and ${r - 1} of your ${n - 1} rivals' icons catch the eye more${top ? `, ${top.name} most` : ''}.`,
+        mine: `${ordinal(r)} of ${n}`, them: '',
         fix: { title: 'Remake your icon so it pops', text: 'An icon that does not get clicked means Roblox stops showing your game. One big character or object, two strong colours, no tiny details. Test it in a real row before you upload.', steps: ['Make 2 or 3 new icon ideas in the Icon Maker.', 'Run each through the Front Page Test in your genre row.', 'Upload the winner, then watch your visits for a week.'], actions: [['#/icons?idea=' + encodeURIComponent(name), 'wand', 'Make a new icon'], [`#/fpt?id=${g.id}`, 'eye', 'Test my current one']] } });
     } else {
-      add({ key: 'icon', weight: 10, status: 'warn', title: 'Icon stands out', text: 'Could not read your icon to score it.', mine: '—', them: '',
+      add({ key: 'icon', weight: 10, status: 'warn', title: 'Icon catches the eye', text: mf ? 'Could not load your rivals\' icons to compare with.' : 'Could not read your icon to compare it.', mine: '—', them: '',
         fix: { title: 'Check your icon by eye', text: 'Put it next to your rivals and squint.', steps: [], actions: [[`#/fpt?id=${g.id}`, 'eye', 'Front Page Test']] } });
     }
 
@@ -114,8 +124,9 @@ export async function render(el, parts, query) {
     {
       let st = 'pass', text = 'Players who try it like it.';
       if (votes < 30) { st = 'warn'; text = `Only ${votes} votes so far, too few to tell. Ask players to vote with a friendly reminder after their first win.`; }
-      else if (lr < 0.75) { st = 'fail'; text = 'A lot of players dislike it. Roblox shows liked games more, so this holds everything else back.'; }
-      else if (lr < 0.85 || (rlr != null && lr < rlr - 0.05)) { st = 'warn'; text = 'Likes are below what your rivals get. Something in the first few minutes annoys people.'; }
+      else if (lr < 0.75) { st = 'fail'; text = `${pct(1 - lr)} of the players who voted pressed dislike.`; }
+      else if (rlr != null && lr < rlr - 0.05) { st = 'warn'; text = `Your like ratio is below what your rivals get (${pct(rlr)}).`; }
+      else if (lr < 0.85) { st = 'warn'; text = `${pct(1 - lr)} of the players who voted pressed dislike${rlr != null ? `, about the same as your rivals` : ''}.`; }
       add({ key: 'likes', weight: 9, status: st, title: 'Players like it', text, mine: lr == null ? '—' : pct(lr), them: rlr == null ? '' : `rivals ${pct(rlr)}`,
         fix: { title: votes < 30 ? 'Get more votes in' : 'Fix what players hate in the first 2 minutes', text: votes < 30 ? 'With almost no votes, Roblox cannot tell if people like it. A small prompt after a win gets votes without being annoying.' : 'Dislikes usually come from the first couple of minutes: it is unclear what to do, it is too slow to get a reward, or it feels pay-to-win.', steps: votes < 30 ? ['Add a small "Enjoying it? Leave a like!" note after the first win or level.', 'Invite friends to play and vote honestly.', 'Check again when you pass 100 votes.'] : ['Play your first 2 minutes as a brand new player. Write down every moment you are confused or bored.', 'Give a reward in the first 30 seconds.', 'Remove or soften anything that feels like a paywall early on.', 'Ship it and watch the like ratio for a week.'], actions: [] } });
     }
@@ -125,9 +136,9 @@ export async function render(el, parts, query) {
     const rdu = med(rivals.map((r) => daysSince(r.updated)));
     {
       const st = du <= 14 ? 'pass' : du <= 45 ? 'warn' : 'fail';
-      add({ key: 'updated', weight: 8, status: st, title: 'Updated recently', text: st === 'pass' ? 'You are updating often. Keep it up.' : `Last update was ${ago(g.updated)}. Games on the charts update every week or two, and players come back for new stuff.`,
+      add({ key: 'updated', weight: 8, status: st, title: 'Updated recently', text: st === 'pass' ? 'You are updating often. Keep it up.' : `Last update was ${ago(g.updated)}.${rdu != null ? ` Half your rivals updated in the last ${Math.max(1, Math.round(rdu))} days.` : ''}`,
         mine: ago(g.updated), them: rdu == null ? '' : `rivals ${Math.round(rdu)}d ago`,
-        fix: { title: 'Ship an update this week', text: 'Updates bring old players back and tell Roblox the game is alive. It does not need to be big.', steps: ['Pick one small thing: a new item, area, pet or game mode.', 'Ship it, then say what changed at the top of the description.', 'Put [UPDATE] at the start of the name for a few days.', 'Plan the next one for 1 to 2 weeks later.'], actions: [] } });
+        fix: { title: 'Ship an update this week', text: 'Updates bring old players back and tell Roblox the game is alive. It does not need to be big.', steps: ['Pick one small thing: a new item, area, pet or game mode.', 'Ship it, then say what changed at the top of the description.', 'Put [UPDATE] in the name for a few days, then take it off.', 'Plan the next one for 1 to 2 weeks later.'], actions: [] } });
     }
 
     // 4. Thumbnails
@@ -135,7 +146,7 @@ export async function render(el, parts, query) {
     const rtc = med(rx.map((x) => x.thumbs?.length));
     if (tc != null) {
       const st = tc >= 3 ? 'pass' : tc >= 1 ? 'warn' : 'fail';
-      add({ key: 'thumbs', weight: 6, status: st, title: 'Enough thumbnails', text: st === 'pass' ? 'Good number of thumbnails.' : 'Thumbnails are what people see on the game page and in the wide rows. More good ones means more clicks on Play.',
+      add({ key: 'thumbs', weight: 6, status: st, title: 'Enough thumbnails', text: st === 'pass' ? `${tc} thumbnails on the game page.` : `Thumbnails are what people see on the game page before pressing Play, and you have ${tc}.`,
         mine: String(tc), them: rtc == null ? '' : `rivals ${Math.round(rtc)}`,
         fix: { title: 'Add at least 3 good thumbnails', text: 'Show the most exciting moment of the game, with your avatar or a character in front and one short line of text.', steps: ['Take screenshots of the best moments in your game.', 'Make 3 thumbnails at 16:9 in the Icon Maker.', 'Upload them and put the strongest one first.'], actions: [['#/icons?format=thumb&idea=' + encodeURIComponent(name), 'image', 'Make a thumbnail']] } });
     }
@@ -148,9 +159,9 @@ export async function render(el, parts, query) {
       const rlen = med(rivals.map((r) => r.name.length));
       const st = len <= 32 ? 'pass' : len <= 50 ? 'warn' : 'fail';
       add({ key: 'name', weight: 6, status: st, title: 'Name is short and clear',
-        text: st === 'pass' ? `Short enough to read on a phone.${hasTrend ? ` It also uses “${hasTrend.label}”, a word players search for right now.` : ''}` : 'Long names get cut off on phones, where most players are. People should know what the game is from the name alone.',
+        text: st === 'pass' ? `Short enough to read on a phone.${hasTrend ? ` It also uses “${hasTrend.label}”, which ${hasTrend.count} games on the charts have in their name right now.` : ''}` : 'Long names get cut off on phones, where most players are. People should know what the game is from the name alone.',
         mine: `${len} letters`, them: rlen == null ? '' : `rivals ${Math.round(rlen)}`,
-        fix: { title: 'Make the name shorter and clearer', text: 'Players decide in a second. A name like “Grow a Garden” says exactly what you do.', steps: ['Cut the name to under 30 letters.', 'Keep the words that say what you do in the game.', 'Move emojis and tags like [UPDATE] to the end.'], actions: [] } });
+        fix: { title: 'Make the name shorter and clearer', text: 'Players decide in a second. A name like “Grow a Garden” says exactly what you do.', steps: ['Cut the name to under 30 letters.', 'Keep the words that say what you do in the game.', 'Move emojis to the end.'], actions: [] } });
     }
 
     // 6. Passes
@@ -158,7 +169,7 @@ export async function render(el, parts, query) {
       const n = mx.passes.filter((p) => p.forSale).length;
       const rn = med(rx.map((x) => x.passes && x.passes.filter((p) => p.forSale).length));
       const st = n >= 3 ? 'pass' : n >= 1 ? 'warn' : 'fail';
-      add({ key: 'passes', weight: 5, status: st, title: 'Game passes for sale', text: st === 'pass' ? 'You have passes for players who want to support you.' : 'Passes pay for ads and updates. Without them, growing gets much harder.',
+      add({ key: 'passes', weight: 5, status: st, title: 'Game passes for sale', text: st === 'pass' ? 'You have passes for players who want to support you.' : 'Passes earn the Robux you can put back into ads and updates.',
         mine: String(n), them: rn == null ? '' : `rivals ${Math.round(rn)}`,
         fix: { title: 'Add a few fair game passes', text: 'Fans want to spend if the passes feel fair: things that save time or look cool, not things that win the game.', steps: ['Add a cheap pass (25 to 99 Robux) like 2x speed or a VIP tag.', 'Add a mid pass (150 to 400 Robux) that saves time.', 'Add one big pass for super fans.'], actions: [] } });
     }
@@ -173,10 +184,11 @@ export async function render(el, parts, query) {
     }
 
     // 8. Server size
-    if (g.maxPlayers != null) {
+    // Only with rivals to compare with: with none, "fits" would be a guess.
+    const rmp = med(rivals.map((r) => r.maxPlayers));
+    if (g.maxPlayers != null && rmp) {
       const mp = g.maxPlayers;
-      const rmp = med(rivals.map((r) => r.maxPlayers));
-      let st = 'pass', text = 'Your server size fits the genre.';
+      let st = 'pass', text = `Close to what your rivals use (about ${Math.round(rmp)}).`;
       if (rmp && mp < rmp * 0.5) { st = 'warn'; text = `Your servers hold ${mp}, rivals hold about ${Math.round(rmp)}. Small servers can feel empty and stop friends from joining.`; }
       if (rmp && mp > rmp * 2 && g.playing < mp * 3) { st = 'warn'; text = `Your servers hold ${mp} but you have ${int(g.playing)} playing, so servers feel empty. Rivals use about ${Math.round(rmp)}.`; }
       add({ key: 'server', weight: 4, status: st, title: 'Server size fits', text, mine: String(mp ?? '—'), them: rmp ? `rivals ${Math.round(rmp)}` : '',
@@ -198,16 +210,18 @@ export async function render(el, parts, query) {
       const fr = g.favs / g.visits;
       const rfr = med(rivals.filter((r) => r.visits > 0).map((r) => r.favs / r.visits));
       const st = rfr == null ? (fr >= 0.004 ? 'pass' : 'warn') : fr >= rfr * 0.7 ? 'pass' : fr >= rfr * 0.4 ? 'warn' : 'fail';
-      add({ key: 'favs', weight: 3, status: st, title: 'Players favourite it', text: st === 'pass' ? 'A healthy share of visitors favourite it.' : 'Few visitors favourite the game, so they do not come back. Give them a reason to return tomorrow.',
+      const share = `${pct(fr, 2)} of visitors favourite it`;
+      add({ key: 'favs', weight: 3, status: st, title: 'Players favourite it', text: rfr == null ? `${share}. No rivals to compare with.` : `${share}, against ${pct(rfr, 2)} for your rivals.`,
         mine: pct(fr, 2), them: rfr == null ? '' : `rivals ${pct(rfr, 2)}`,
-        fix: { title: 'Give players a reason to come back', text: 'Daily rewards, timed events and progress that saves all make people favourite and return.', steps: ['Add a daily reward that grows each day in a row.', 'Ask players to favourite to get notified of updates.', 'Run a weekend event with a limited item.'], actions: [] } });
+        fix: { title: 'Give players a reason to come back', text: 'Daily rewards, timed events and progress that saves all make people favourite and return.', steps: ['Add a daily reward that grows each day in a row.', 'Ask players to favourite it so it shows in their Favourites.', 'Run a weekend event with a limited item.'], actions: [] } });
     }
 
     // 11. Momentum
     if (g.g7 != null) {
       const st = g.g7 >= 0.05 ? 'pass' : g.g7 >= -0.15 ? 'warn' : 'fail';
-      add({ key: 'momentum', weight: 5, status: st, title: 'Players growing', text: st === 'pass' ? 'More people are playing than last week.' : st === 'warn' ? 'Player numbers are flat this week.' : 'Players are dropping off week over week.',
-        mine: growth(g.g7), them: 'this week',
+      const span = g.g7d >= 7 ? 'a week ago' : `${g.g7d} day${g.g7d === 1 ? '' : 's'} ago`;
+      add({ key: 'momentum', weight: 5, status: st, title: 'Players growing', text: st === 'pass' ? `More people are playing than ${span}.` : st === 'warn' ? `About as many people are playing as ${span}.` : `Fewer people are playing than ${span}.`,
+        mine: growth(g.g7), them: g.g7d >= 7 ? 'vs a week ago' : `vs ${g.g7d}d ago`,
         fix: { title: 'Win back players with an event', text: 'A short event with a reason to log in this week is the fastest way to turn a drop around.', steps: ['Announce a weekend event with a limited reward.', 'Ship one new thing to go with it.', 'Tell players in the name and description.'], actions: [] } });
     } else {
       const age = daysSince(g.created);
@@ -243,10 +257,10 @@ export async function render(el, parts, query) {
           <h1 class="h1" style="font-size:clamp(26px,3.6vw,38px)">${g.name}</h1>
           <div class="muted" style="margin-top:6px">by ${g.creator?.name || 'unknown'} · <b>${short(g.playing)}</b> playing · ${short(g.visits)} visits · ${g.g2 || g.g1 || 'No genre'}</div>
           <div class="row wrap-ok" style="margin-top:12px;flex-wrap:wrap;gap:8px">
-            <span class="pill up">${counts.pass} fine</span><span class="pill warn">${counts.warn} could be better</span><span class="pill down">${counts.fail} hurting you</span>
+            <span class="pill up">${counts.pass} fine</span><span class="pill warn">${counts.warn} could be better</span><span class="pill down">${counts.fail} failed</span>
           </div>
         </div>
-        <div class="health">${raw(scoreRing(health, 104))}<div class="faint" style="font-size:12px;text-align:center;margin-top:4px">Health</div></div>
+        <div class="health" title="How much of the checks below it passes, out of 100. Some checks count for more than others: icon, likes and updates count most.">${raw(scoreRing(health, 104))}<div class="faint" style="font-size:12px;text-align:center;margin-top:4px">Checks score</div></div>
       </div>
 
       <div class="fix-card section" style="margin-top:22px">
@@ -280,7 +294,7 @@ export async function render(el, parts, query) {
               <a class="rival me" href="#/game/${g.id}">${img(g.icon, '', g.name)}<b>You</b><span>${short(g.playing)}</span></a>
               ${rivals.map((r) => html`<a class="rival" href="#/game/${r.id}" title="${r.name}">${img(r.icon, '', r.name)}<b>${r.name}</b><span>${short(r.playing)}</span></a>`)}
             </div>
-            <p class="hint">Picked from ${g.g2 || g.g1 || 'similar'} games with more players than you.</p>` : html`<p class="muted" style="margin:0">Rival data is not available yet, so fixed targets were used.</p>`}
+            <p class="hint">${rivalHint(g, rivals)}</p>` : html`<p class="muted" style="margin:0">No rivals to compare with (the charts didn't load, or nothing on them has more players), so fixed targets were used.</p>`}
           </div>
           <div class="card">
             <div class="card-title">Quick facts</div>
@@ -315,8 +329,8 @@ export async function render(el, parts, query) {
       'Checks (status, what we saw):',
       ...checks.map((c) => `- ${c.title}: ${c.status.toUpperCase()} (${c.mine}${c.them ? ', ' + c.them : ''}). ${c.text}`),
       '',
-      'Rival games doing better in the same genre:',
-      ...rivals.map((r) => `- ${r.name}: ${r.playing} playing, likes ${likeRatio(r) == null ? 'n/a' : pct(likeRatio(r))}, updated ${ago(r.updated)}, made ${ago(r.created)}. ${clip(String(r.desc || '').replace(/\s+/g, ' '), 160)}`),
+      'Rival games with more players:',
+      ...rivals.map((r) => `- ${r.name} (${r.g2 || r.g1 || 'no genre'}): ${r.playing} playing, likes ${likeRatio(r) == null ? 'n/a' : pct(likeRatio(r))}, updated ${ago(r.updated)}, made ${ago(r.created)}. ${clip(String(r.desc || '').replace(/\s+/g, ' '), 160)}`),
     ].join('\n');
     const prompt = claudePrompt(
       'You are a Roblox growth expert who helps small developers get players. Write in plain, friendly English with short sentences. No hype, no filler. Be specific to this game and its genre, and use the numbers below.',

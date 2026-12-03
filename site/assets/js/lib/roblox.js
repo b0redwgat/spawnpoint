@@ -75,6 +75,16 @@ export async function getThumbs(id) {
   return (j.data?.[0]?.thumbnails || []).filter((t) => t.imageUrl).map((t) => t.imageUrl);
 }
 
+/** Screenshot urls for many games: Map id -> [url]. One call per 25 games. */
+export async function getThumbsMany(ids) {
+  const map = new Map();
+  await pool(chunk(ids, 25), 2, async (c) => {
+    const j = await get(api('thumbnails', `/v1/games/multiget/thumbnails?universeIds=${c.join(',')}&countPerUniverse=10&defaults=false&size=768x432&format=Png&isCircular=false`));
+    for (const d of j.data || []) map.set(d.universeId, (d.thumbnails || []).filter((t) => t.imageUrl).map((t) => t.imageUrl));
+  });
+  return map;
+}
+
 export async function getBadgeCount(id) {
   let cursor = '', n = 0;
   for (let p = 0; p < 3; p++) {

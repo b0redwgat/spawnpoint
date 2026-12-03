@@ -6,8 +6,9 @@
 // A game's original is the matching game that came out before it, from another
 // creator, with 1K+ playing. A copycat wave is a game with 2+ copies.
 
-import { daysSince, short } from './format.js';
+import { daysSince } from './format.js';
 import { clean, stem } from './names.js';
+import { getSettings } from './store.js';
 
 export const WORKING = 1000;
 const LATE_VPP = 1500;   // visits per current player: below this, most players showed up recently
@@ -58,6 +59,19 @@ export function tokens(name) {
  * Returns { score, p, s } (shared words at the start and end) or null.
  */
 export function match(a, b) {
+  const m = match0(a, b);
+  if (m || b.length < 3) return m;
+  // One extra word in front of the shared end: "Fish For Sea Animals" still
+  // copies "Throw Food For Animals". Only when that end keeps a word like "for".
+  let s = 0;
+  while (s < Math.min(a.length, b.length) && a[a.length - 1 - s].k === b[b.length - 1 - s].k) s++;
+  const i = b.length - 1 - s;
+  if (!s || i < 1 || b[i].type !== 'content') return null;
+  const m2 = match0(a, [...b.slice(0, i), ...b.slice(i + 1)]);
+  return m2 && m2.s > s && m2.prep ? { ...m2, score: m2.score - 0.5 } : null;
+}
+
+function match0(a, b) {
   if (!a.length || !b.length) return null;
   const n = Math.min(a.length, b.length);
   let p = 0;
@@ -66,10 +80,12 @@ export function match(a, b) {
   while (s < n - p && a[a.length - 1 - s].k === b[b.length - 1 - s].k) s++;
   if (a.length - p - s > MAX_GAP || b.length - p - s > MAX_GAP) return null;
   let content = 0, conn = 0, prep = 0;
-  for (const t of [...a.slice(0, p), ...a.slice(a.length - s)]) {
+  let tailPrep = 0;
+  a.forEach((t, i) => {
+    if (i >= p && i < a.length - s) return;
     if (t.type === 'content') content++;
-    else if (t.type === 'conn') { conn++; if (t.k !== '·a') prep++; }
-  }
+    else if (t.type === 'conn') { conn++; if (t.k !== '·a') { prep++; if (i >= a.length - s) tailPrep++; } }
+  });
   const same = p + s === a.length && a.length === b.length;
   const gap = Math.max(a.length, b.length) - p - s;
   // One shared word plus "a" or "for" is a loose match, so it needs more:
@@ -79,7 +95,7 @@ export function match(a, b) {
   const loose = content === 1 && conn >= 1 && gap <= 2 && ((p > 0 && a[0].type === 'content') || prep > 0);
   const ok = content >= 2 || (same && content >= 1) || loose;
   if (!ok) return null;
-  return { score: content + 0.5 * conn + (same ? 1 : 0), p, s, same };
+  return { score: content + 0.5 * conn + (same ? 1 : 0), p, s, same, prep: tailPrep };
 }
 
 /** The hit's name with the swapped spot as a blank: "___ For Animals", "Steal a ___". */
@@ -155,15 +171,56 @@ export function copyOf(latest, g) {
 
 const days = (t) => Math.max(0, (Date.now() - t) / 86400000);
 
+// ---------- timing ----------
+// A copy only works if it comes out while copies are still getting players.
+// Starting now, yours comes out after your build time, so what matters is how
+// far behind the newest copy that got players you'd land.
+// 2 weeks behind is still in the wave (a reskin that worked for us was on the
+// charts about 2 weeks after the game it copied); over 3 weeks is too late.
+export const OPEN_GAP = 14;
+export const CLOSING_GAP = 21;
+export const BUILD_TIMES = [[3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']];
+export const buildLabel = (d) => (BUILD_TIMES.find(([n]) => n === d) || [0, `${d} days`])[1];
+export const buildDays = () => {
+  const d = Number(getSettings().ideaBuild);
+  return BUILD_TIMES.some(([n]) => n === d) ? d : 7;
+};
+export const daysText = (d) => { const n = Math.floor(d); return n < 1 ? 'today' : n === 1 ? '1 day ago' : `${n} days ago`; };
+
+/**
+ * Whether a wave is worth starting a copy of today.
+ * { key, open, text, cls, why, gap } where open means you'd still land in it.
+ */
+export function waveStage(w, build = buildDays()) {
+  const label = buildLabel(build);
+  if (!w.working) {
+    return w.started <= 14
+      ? { key: 'untested', open: false, text: 'Too soon to tell', cls: 'warn', why: 'The copies came out in the last 2 weeks and none has 1K playing yet.' }
+      : { key: 'flop', open: false, text: 'Copies flop', cls: 'down', why: `None of the ${w.copies.length} copies has 1K playing.` };
+  }
+  if (w.recent14 >= 3 && !w.recentWorking14) {
+    return { key: 'late', open: false, text: 'New copies get nobody', cls: 'down', why: `${w.recent14} copies came out in the last 2 weeks and none has 1K playing.` };
+  }
+  if (!w.newest) return { key: 'unknown', open: false, text: 'Dates unknown', cls: 'warn', why: 'Some copies have 1K+ playing, but it isn\'t known when they came out.' };
+  const gap = Math.floor(w.newest.days) + build;
+  const why = `The newest copy with 1K+ playing came out ${daysText(w.newest.days)}. Start now with a ${label} build and you'd come out about ${gap} days after it.`;
+  if (gap <= OPEN_GAP) {
+    const crowded = w.working >= 8;
+    return { key: 'open', open: true, gap, text: crowded ? 'Still time, crowded' : 'Still time', cls: crowded ? 'warn' : 'up', why: crowded ? `${why} ${w.working} copies already have 1K+.` : why };
+  }
+  if (gap <= CLOSING_GAP) return { key: 'closing', open: true, gap, text: 'Closing', cls: 'warn', why: `${why} Copies that far behind sometimes still get players.` };
+  return { key: 'late', open: false, gap, text: 'Too late to start', cls: 'down', why: `${why} That's over 3 weeks behind the last copy that got players.` };
+}
+
 /**
  * Copycat waves: a game with 2+ copies from other creators.
  * Each: { hit, hitAge, late, parent, top, topAge, copies, working, copyPlaying,
- *         recent, started, newest, templates, stage, fresh }
+ *         recent, recent14, recentWorking14, started, newest, templates, stage, fresh }
  * hit is the first game, top the biggest one (often a copy that beat it).
  * Copies are the games whose original is the hit, plus copies of those that
  * still match the hit's name.
  */
-export function allWaves(latest) {
+export function allWaves(latest, build = buildDays()) {
   const gr = copyGraph(latest);
   const out = [];
   for (const n of gr.nodes.values()) {
@@ -192,13 +249,10 @@ export function allWaves(latest) {
     const hitAge = n.late ? null : daysSince(n.g.created);
     const topNode = [n, ...list.values()].reduce((a, k) => ((k.g.playing || 0) > (a.g.playing || 0) ? k : a));
     const topAge = topNode.late ? null : daysSince(topNode.g.created);
-    const stage = working.length >= 8 ? { key: 'crowded', text: 'Crowded', cls: 'warn', why: `${working.length} copies already have 1K+ playing.` }
-      : started <= 14 ? { key: 'starting', text: 'First copies', cls: 'up', why: 'The first copies came out in the last 2 weeks.' }
-        : newest && newest.days <= 21 ? { key: 'landing', text: 'Copies still landing', cls: 'up', why: `A copy that came out ${Math.floor(newest.days)} days ago has ${short(newest.g.playing)} playing.` }
-          : { key: 'slowing', text: 'Slowing down', cls: 'down', why: newest ? 'No copy from the last 3 weeks has 1K playing.' : 'None of the copies has 1K playing.' };
+    const recent14 = dated.filter((k) => days(k.when) <= 14);
     // Fresh: the first game or the biggest one is new, or the copies only just started.
     const isNew = (node, age) => node.late || (age != null && age <= 150);
-    out.push({
+    const w = {
       hit: n.g,
       hitAge,
       late: n.late,
@@ -209,15 +263,18 @@ export function allWaves(latest) {
       working: working.length,
       copyPlaying: copies.reduce((a, g) => a + (g.playing || 0), 0),
       recent: dated.filter((k) => days(k.when) <= 30).length,
+      recent14: recent14.length,
+      recentWorking14: recent14.filter((k) => k.g.playing >= WORKING).length,
       started,
       newest,
       templates: [...tpl.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t),
-      stage,
       fresh: isNew(n, hitAge) || isNew(topNode, topAge) || (hitAge != null && hitAge <= 365 && started <= 45),
-    });
+    };
+    w.stage = { ...waveStage(w, build), build };
+    out.push(w);
   }
   return out.sort((a, b) => b.copyPlaying - a.copyPlaying);
 }
 
 /** Waves around fresh hits only. */
-export const waves = (latest) => allWaves(latest).filter((w) => w.fresh);
+export const waves = (latest, build) => allWaves(latest, build).filter((w) => w.fresh);

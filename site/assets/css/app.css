@@ -385,6 +385,8 @@ html[data-theme="dark"] .chart .line { stroke: var(--accent); }
 .wave .gname { font-weight: 650; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wave .gsub { font-size: 12.5px; color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wave-top { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.wave-why { font-size: 13px; line-height: 1.45; color: var(--muted); margin-top: -6px; }
+.wave-why b { color: var(--text); font-weight: 650; }
 .wave-tpl { font-size: 19px; font-weight: 750; letter-spacing: -.015em; line-height: 1.25; margin-top: -4px; overflow-wrap: anywhere; }
 .wave-lbl { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin-bottom: 2px; }
 .wave-more { margin-top: 14px; }
@@ -665,6 +667,20 @@ footer.foot nav { display: flex; gap: 18px; flex-wrap: wrap; }
 .mine-preview img { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; border: 1px solid var(--line); }
 .score-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 22px; margin-top: 20px; }
 .score-part .meter { margin-top: 6px; }
+.rank-big { width: 92px; height: 92px; flex: none; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 5px solid var(--surface-3); }
+.rank-big b { font-size: 28px; font-weight: 800; letter-spacing: -.02em; line-height: 1; }
+.rank-big span { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+.rank-big.up { border-color: var(--up); }
+.rank-big.warn { border-color: var(--warn); }
+.rank-big.down { border-color: var(--down); }
+.pull-list { display: grid; gap: 6px; margin-top: 20px; }
+.pull-row { display: grid; grid-template-columns: 18px 32px minmax(0, 1fr) minmax(80px, 38%); align-items: center; gap: 10px; padding: 4px 8px; border-radius: 8px; font-size: 13.5px; }
+.pull-row .rank { color: var(--faint); font-variant-numeric: tabular-nums; text-align: right; }
+.pull-row img { width: 32px; height: 32px; border-radius: 7px; object-fit: cover; background: var(--surface-2); }
+.pull-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.pull-row.mine { background: var(--accent-soft); }
+.pull-row.mine .pull-name { color: var(--text); font-weight: 700; }
+.meter.dim > i { background: var(--faint); }
 .tip { font-size: 14px; line-height: 1.5; padding-left: 14px; border-left: 3px solid var(--warn); }
 
 /* ---------- doctor extras ---------- */
@@ -721,6 +737,9 @@ a.idea-check:hover { filter: brightness(1.1); }
 .weak-why { display: flex; flex-wrap: wrap; gap: 6px; }
 .weak-why .pill { cursor: help; }
 .weak-ai:not(:empty) { padding: 0 16px 16px; }
+.weak-shots { display: flex; gap: 8px; padding: 0 16px 14px 64px; overflow-x: auto; min-height: 20px; }
+.weak-shots img { width: 160px; height: 90px; flex: none; border-radius: 8px; object-fit: cover; background: var(--surface-2); border: 1px solid var(--line); }
+.weak-shots-note { font-size: 12.5px; }
 .late-list { margin-top: 28px; }
 .late-list summary { cursor: pointer; font-size: 14px; display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
 .late-list[open] summary { margin-bottom: 8px; }

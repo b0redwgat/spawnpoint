@@ -1,15 +1,12 @@
-import { html, raw, on, clamp } from '../lib/util.js';
+import { html, raw, on } from '../lib/util.js';
 import { short, pct, likeRatio } from '../lib/format.js';
 import { loadLatest, sortGames } from '../lib/data.js';
 import { allTrends } from '../lib/trends.js';
 import { resolveGame, liveGame, getThumbs, getIcons } from '../lib/roblox.js';
 import { icons as gallery } from '../lib/store.js';
 import { myGames } from '../lib/mine.js';
-import { loadImage, features, standOut, tipsFor } from '../lib/analyze.js';
-import { scoreRing } from '../lib/charts.js';
+import { loadImage, labGrid, rankRow, MEASURES, ordinal, tipsFor } from '../lib/analyze.js';
 import { icon, pageHead, loading, notice, toast, modal, PLACEHOLDER } from '../lib/ui.js';
-
-const PART_NAMES = { distinct: 'Different from the row', color: 'Colour punch', contrast: 'Contrast', subject: 'Clear main subject', clean: 'Not too busy' };
 
 export async function render(el, parts, query) {
   const S = {
@@ -197,7 +194,8 @@ export async function render(el, parts, query) {
     drawControls();
     if (S.mine?.game) fromGame(S.mine.game.id); else draw();
   });
-  on(el, 'click', '#theme button', (e, b) => { S.theme = b.dataset.theme; drawControls(); stageClass(); });
+  // The page colour changes what stands out, so the theme re-ranks too.
+  on(el, 'click', '#theme button', (e, b) => { S.theme = b.dataset.theme; drawControls(); draw(); });
   on(el, 'click', '#device button', (e, b) => { S.phone = b.dataset.phone === '1'; drawControls(); draw(); });
   on(el, 'change', '[data-t]', (e, c) => { S[c.dataset.t] = c.checked; stageClass(); });
   $('#row').addEventListener('change', (e) => { S.row = e.target.value; draw(); });
@@ -258,48 +256,61 @@ export async function render(el, parts, query) {
   }
 
   // ---------- scoring ----------
-  const featCache = new Map();
-  async function feat(url) {
+  const gridCache = new Map();
+  async function grid(url) {
     if (!url) return null;
-    if (featCache.has(url)) return featCache.get(url);
-    const p = loadImage(url).then(features).catch(() => null);
-    featCache.set(url, p);
+    if (gridCache.has(url)) return gridCache.get(url);
+    const p = loadImage(url).then((im) => labGrid(im)).catch(() => null);
+    gridCache.set(url, p);
     return p;
   }
 
   async function score(tiles, my) {
-    $('#score').innerHTML = html`<div class="card">${loading('Scoring your icon against the row…')}</div>`.s;
-    const fs = await Promise.all(tiles.map((t) => feat(t.url)));
+    $('#score').innerHTML = html`<div class="card">${loading('Comparing your icon with the row…')}</div>`.s;
+    const grids = await Promise.all(tiles.map((t) => grid(t.url)));
     if (my !== token) return;
     const mi = tiles.findIndex((t) => t.mine);
-    const mineF = fs[mi];
-    if (!mineF) { $('#score').innerHTML = notice('Could not read the pixels of your image. Try uploading it as a file.', { kind: 'warn', ic: 'alert' }).s; return; }
-    const rest = fs.filter((f, i) => i !== mi && f);
-    const r = standOut(mineF, rest);
-    // Score each other icon against its own neighbours so "beats X of N" is fair.
-    const theirs = fs.map((f, i) => (i === mi || !f ? null : standOut(f, fs.filter((x, j) => j !== i && x)).score)).filter((x) => x != null);
-    const beats = theirs.filter((s) => r.score > s).length;
-    const tips = tipsFor(r.parts);
-    const verdict = r.score >= 70 ? 'It pops. People will notice it.' : r.score >= 45 ? 'It holds its own, but it could pop more.' : 'It gets lost in this row.';
+    if (!grids[mi]) { $('#score').innerHTML = notice('Could not read the pixels of your image. Try uploading it as a file.', { kind: 'warn', ic: 'alert' }).s; return; }
+    const ranks = rankRow(grids, S.theme);
+    const nameOf = (i) => (tiles[i].mine ? 'Yours' : tiles[i].g?.name || 'Another game');
+    const rows = tiles.map((t, i) => ({ i, t, r: ranks[i] })).filter((x) => x.r).sort((a, b) => a.r.rank.pull - b.r.rank.pull);
+    const n = rows.length;
+    const me = ranks[mi];
+    if (n < 2) { $('#score').innerHTML = notice('There are no other icons in this row to compare with. Pick another row.', { kind: 'warn', ic: 'alert' }).s; return; }
+    const first = rows[0], second = rows[1];
+    const r = me.rank.pull;
+    const verdict = r === 1
+      ? (me.pull >= second.r.pull * 1.12 ? 'It draws the eye first in this row.' : `It's about level with ${nameOf(second.i)} for the most eye-catching here.`)
+      : r <= Math.ceil(n / 2) ? `${nameOf(first.i)} draws the eye more.` : `It gets lost in this row. ${nameOf(first.i)} draws the eye most.`;
+    const bestName = {};
+    for (const k of Object.keys(MEASURES)) {
+      const b = rows.find((x) => x.r.rank[k] === 1);
+      if (b && b.i !== mi) bestName[k] = nameOf(b.i);
+    }
+    const tips = tipsFor(me, n, bestName);
+    const tone = (rank) => (rank <= Math.ceil(n / 3) ? 'up' : rank <= Math.ceil(n / 2) ? 'warn' : 'down');
     $('#score').innerHTML = html`<div class="card">
       <div class="row" style="gap:20px;align-items:center;flex-wrap:wrap">
-        ${raw(scoreRing(r.score))}
+        <div class="rank-big ${tone(r)}"><b>${ordinal(r)}</b><span>of ${n}</span></div>
         <div style="flex:1;min-width:220px">
-          <div class="eyebrow" style="margin-bottom:4px">Stand-out score</div>
+          <div class="eyebrow" style="margin-bottom:4px">Catches the eye</div>
           <h3 class="h3" style="font-size:21px">${verdict}</h3>
-          <p class="muted" style="margin:6px 0 0">${theirs.length ? `It stands out more than ${beats} of the ${theirs.length} other icons in this row.` : 'There are no other icons to compare with in this row.'}</p>
+          <p class="muted" style="margin:6px 0 0">Ranked against the other icons in this row on the ${S.theme} page.</p>
         </div>
       </div>
-      <div class="score-parts">${Object.entries(r.parts).map(([k, v]) => {
-        const p = Math.round(clamp(v, 0, 1) * 100);
-        return html`<div class="score-part"><div class="spread" style="font-size:13px"><span>${PART_NAMES[k]}</span><span class="num muted">${p}</span></div>
-          <div class="meter ${p >= 65 ? 'up' : p >= 45 ? 'warn' : 'down'}"><i style="width:${Math.max(3, p)}%"></i></div></div>`;
-      })}</div>
-      ${tips.length ? html`<div class="divider"></div><div class="stack" style="gap:12px">${tips.map((t) => html`<div class="tip"><b>${t.title}.</b> <span class="muted">${t.text}</span></div>`)}</div>`
-        : html`<div class="divider"></div><p class="up" style="margin:0">Nothing big to fix. Try other rows and the squint test to be sure.</p>`}
+      <div class="pull-list">${rows.map((x) => html`<div class="pull-row ${x.i === mi ? 'mine' : ''}">
+        <span class="rank">${x.r.rank.pull}</span>
+        <img src="${x.t.url || PLACEHOLDER}" alt="">
+        <span class="pull-name">${nameOf(x.i)}</span>
+        <span class="meter ${x.i === mi ? '' : 'dim'}"><i style="width:${Math.max(4, Math.round(x.r.share.pull * 100))}%"></i></span>
+      </div>`)}</div>
+      <div class="score-parts">${Object.entries(MEASURES).map(([k, m]) => html`<div class="score-part">
+        <div class="spread" style="font-size:13px"><span>${m.name}</span><span class="num muted">${ordinal(me.rank[k])} of ${n}</span></div>
+        <div class="meter ${tone(me.rank[k])}"><i style="width:${Math.max(4, Math.round(me.share[k] * 100))}%"></i></div></div>`)}</div>
+      ${tips.length ? html`<div class="divider"></div><div class="stack" style="gap:12px">${tips.map((t) => html`<div class="tip"><b>${t.title}.</b> <span class="muted">${t.text}</span></div>`)}</div>` : ''}
       <div class="row wrap-ok" style="margin-top:18px;flex-wrap:wrap">
         <a class="btn" href="#/icons">${icon('wand')} Make a better one</a>
-        <span class="hint" style="margin:0">The score is a guide based on colour, contrast and detail. Your eyes have the final say.</span>
+        <span class="hint" style="margin:0">Bars show how close each icon gets to the best one in the row. It ranks by how far each icon's colours sit from the rest of the row, which is roughly what makes eyes jump to it. It can't tell if the picture is fun or makes sense.</span>
       </div>
     </div>`.s;
   }

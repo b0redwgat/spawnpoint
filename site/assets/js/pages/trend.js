@@ -18,7 +18,9 @@ async function madeWhen(box, t) {
   const results = (await Promise.all(queries.map((q) => search(q, { pages: 3 }).catch(() => null))));
   if (results.every((r) => r == null)) { box.innerHTML = html`<p class="muted" style="margin:0">Roblox search did not answer, so this only covers the charts. Reload to try again.</p>`.s; return; }
   const known = new Set(t.games.map((g) => g.id));
-  const named = (s) => (s || '').toLowerCase().replace(/['’]/g, '').includes(stem);
+  // Whole words only: "cat" shouldn't count "Catalog Avatar Creator".
+  const word = new RegExp(`\\b${stem}(s|es)?\\b`);
+  const named = (s) => word.test((s || '').toLowerCase().replace(/['’]/g, ''));
   const ids = [...new Set(results.flat().filter((r) => r && named(r.name)).map((r) => r.id))].filter((id) => !known.has(id)).slice(0, 200);
   const details = ids.length ? await getGames(ids).catch(() => []) : [];
   const found = details
@@ -58,7 +60,7 @@ async function madeWhen(box, t) {
         ${w.c ? html`<i class="c" style="height:${(w.c / max) * 80}%"></i>` : ''}
       </div>`;
     })}</div>
-    ${topCol >= 0 ? html`<div class="wk-marks">${weeks.map((_, i) => html`<span>${i === topCol ? html`<b title="${`${top.name} came out this week`}">▲</b>` : ''}</span>`)}</div>` : ''}
+    ${topCol >= 0 ? html`<div class="wk-marks">${weeks.map((_, i) => html`<span>${i === topCol ? html`<b title="${`${top.name} came out ${topAgo === 0 ? 'this week' : topAgo === 1 ? 'last week' : `${topAgo} weeks ago`}`}">▲</b>` : ''}</span>`)}</div>` : ''}
     <div class="wk-axis"><span>${WEEKS - 1} weeks ago</span><span>This week</span></div>
     <div class="wk-legend" style="margin-top:12px"><span><i class="c"></i>On the charts</span><span><i class="f"></i>Found by search</span>${topCol >= 0 ? html`<span><b class="accent" style="font-size:10px;margin-right:6px">▲</b>${top.name} came out (biggest game here)</span>` : ''}</div>
     ${fresh.length ? html`<div class="divider"></div>
@@ -78,8 +80,8 @@ function verdict(t) {
   else lines.push(`The biggest game has ${pct(t.topShare)} of the players, the rest are spread out.`);
   if (t.newShare > 0.3) lines.push(`${pct(t.newShare)} of players are in games under 4 months old.`);
   else if (t.newShare < 0.08) lines.push(`Only ${pct(t.newShare)} of players are in games under 4 months old. New games aren't getting much here.`);
-  if (t.growth != null) lines.push(t.growth > 0.05 ? `Players are up ${growth(t.growth)} this week.` : t.growth < -0.05 ? `Players are down ${growth(t.growth)} this week.` : 'Players are flat this week.');
-  if (t.likes != null) lines.push(`Typical like ratio is ${pct(t.likes)}${t.likes < 0.75 ? ', which is low. A better made version has a shot.' : '.'}`);
+  const span = t.growthBasis >= 7 ? 'this week' : `over the last ${t.growthBasis} day${t.growthBasis === 1 ? '' : 's'}`;
+  if (t.growth != null) lines.push(t.growth > 0.05 ? `Players are up ${growth(t.growth)} ${span}.` : t.growth < -0.05 ? `Players are down ${growth(t.growth)} ${span}.` : `Players are flat ${span}.`);
   return { room: rl.text, lines };
 }
 

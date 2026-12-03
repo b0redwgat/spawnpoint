@@ -2,7 +2,7 @@ import { html, on, copyText, repoInfo } from '../lib/util.js';
 import { short, int, pct, usd, robux, age, ago, likeRatio, growth, dateShort } from '../lib/format.js';
 import { liveGame, getGames, getThumbs, getPasses, getBadgeCount, gameUrl, dashboardUrl } from '../lib/roblox.js';
 import { loadLatest, getHistory, seriesPoints, addSample, getSamples } from '../lib/data.js';
-import { estimate } from '../lib/earnings.js';
+import { estimate, sparkDays } from '../lib/earnings.js';
 import { lineChart } from '../lib/charts.js';
 import { icon, img, loading, empty, statBox, toast, notice } from '../lib/ui.js';
 import { isMine as onMyList, addMine, removeMine, restoreMine, refreshMine } from '../lib/mine.js';
@@ -59,7 +59,7 @@ export async function renderGame(el, id) {
     </div>
 
     <div class="stats" style="margin-top:28px">
-      ${statBox(html`<i class="dot live"></i> Playing now`, html`<span id="playing">${int(g.playing)}</span>`, g.peak7 ? `7-day peak ${short(g.peak7)}` : html`<span id="refreshed">refreshes every minute</span>`)}
+      ${statBox(html`<i class="dot live"></i> Playing now`, html`<span id="playing">${int(g.playing)}</span>`, g.peak7 ? `${sparkDays(g) ? `${sparkDays(g)}-day peak` : 'Peak since tracking began'} ${short(g.peak7)}` : html`<span id="refreshed">refreshes every minute</span>`)}
       ${statBox('24 hours', g.g24 != null ? html`<span class="${g.g24 >= 0 ? 'up' : 'down'}">${growth(g.g24)}</span>` : html`<span class="faint">—</span>`, g.g24 != null ? 'players vs yesterday' : 'needs a day of history')}
       ${statBox('7 days', g.g7 != null ? html`<span class="${g.g7 >= 0 ? 'up' : 'down'}">${growth(g.g7)}</span>` : html`<span class="faint">—</span>`, g.g7 == null ? 'needs a week of history' : g.g7d < 7 ? `over ${g.g7d} days so far` : 'players vs last week')}
       ${statBox('Visits', short(g.visits), int(g.visits))}
@@ -77,11 +77,11 @@ export async function renderGame(el, id) {
       <div class="card">
         <div class="card-title">Earnings estimate</div>
         <div class="stat-value" style="font-size:34px">${usd(e.usdMonth)}<span class="muted" style="font-size:16px;font-weight:600"> / month</span></div>
-        <div class="muted" style="font-size:14px;margin-top:2px">Likely between ${usd(e.low)} and ${usd(e.high)}</div>
+        <div class="muted" style="font-size:14px;margin-top:2px">A guess: it could be half this or double (${usd(e.low)} to ${usd(e.high)})</div>
         <div class="divider"></div>
         <div class="kv"><span>Per year</span><b>${usd(e.usdYear)}</b></div>
         <div class="kv"><span>Robux per day</span><b>${robux(e.robuxDay)}</b></div>
-        <div class="kv"><span>Based on</span><b>${short(e.players)} avg players</b></div>
+        <div class="kv"><span>Based on</span><b>${short(e.players)} ${e.basis}</b></div>
         <div class="kv"><span>Rate</span><b>R$ ${e.rate} / player-hour${e.topEarner ? ' × 1.75' : ''}</b></div>
         <p class="hint">Roblox doesn't publish earnings. This uses ${e.basis}, a typical Robux-per-hour rate${e.topEarner ? ', and a boost because it is on the Top Earning chart' : ''}, and the DevEx rate. <a class="accent" href="#/settings">Change the rate</a>.</p>
       </div>

@@ -89,7 +89,7 @@ function trendBrief(t) {
 function userPrompt({ trend, idea, choices, twist }) {
   const c = Object.fromEntries(Object.entries(choices).map(([k, id]) => [k, CHOICES[k].opts.find((o) => o.id === id)]));
   return [
-    trend ? `Make a game plan for a new game in this trending game type.\n\n${trendBrief(trend)}\n\nThe new game must be clearly its own thing, not a copy of the games above.` : `Make a game plan for this idea:\n\n${idea}`,
+    trend ? `Make a game plan for a new game in this game type.\n\n${trendBrief(trend)}\n\nThe new game must be clearly its own thing, not a copy of the games above.` : `Make a game plan for this idea:\n\n${idea}`,
     trend && idea ? `\nThe developer's own idea for it: ${idea}` : '',
     twist ? `\nTheir twist: ${twist}` : '',
     `\nScope: ${c.scope.prompt}.`,
@@ -111,7 +111,7 @@ export async function render(el, parts, query) {
   if (state.idea && !state.trendKey) state.own = true;
   let latest = null;
 
-  el.innerHTML = html`${pageHead({ eyebrow: 'Game Builder', title: 'What game do you want to make?', lede: "Pick a game type that is blowing up, or bring your own idea. You get a prompt with today's numbers in it, and your Claude writes the plan: core loop, monetization, build steps and starter scripts." })}
+  el.innerHTML = html`${pageHead({ eyebrow: 'Game Builder', title: 'What game do you want to make?', lede: "Pick a game type from the charts, or bring your own idea. You get a prompt with today's numbers in it, and your Claude writes the plan: core loop, monetization, build steps and starter scripts." })}
     <div id="builder">
       <div class="card">
         <div class="spread wrap-ok" style="margin-bottom:14px;flex-wrap:wrap">
@@ -121,7 +121,7 @@ export async function render(el, parts, query) {
         <div class="option-grid" id="types">${loading('Loading trends…')}</div>
         <div class="option-grid" style="margin-top:10px">
           <button class="option own-opt" data-own="1"><span class="opt-ic">${icon('wand')}</span><span><b>My own idea</b><span>Describe it and get a plan for it</span></span></button>
-          <a class="option" href="#/ideas"><span class="opt-ic">${icon('spark')}</span><span><b>Need an idea?</b><span>Ideas from what's blowing up, timed so you're not late</span></span></a>
+          <a class="option" href="#/ideas"><span class="opt-ic">${icon('spark')}</span><span><b>Need an idea?</b><span>Copies of fresh hits, checked for whether you'd still be in time</span></span></a>
         </div>
         <div id="idea-box" class="field" style="margin-top:14px">
           <label class="label" for="idea" id="idea-label">Your idea</label>

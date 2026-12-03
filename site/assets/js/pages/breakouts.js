@@ -2,6 +2,8 @@ import { html, raw, on } from '../lib/util.js';
 import { short, age, ago, growth } from '../lib/format.js';
 import { loadLatest, onStatus } from '../lib/data.js';
 import { breakouts, sortBreakouts, defaultBreakoutSort, BREAKOUT_SORTS, allWaves, historyHours } from '../lib/breakouts.js';
+import { BUILD_TIMES, buildDays, buildLabel, daysText } from '../lib/copies.js';
+import { setSettings } from '../lib/store.js';
 import { clean } from '../lib/names.js';
 import { sparkline } from '../lib/charts.js';
 import { img, loading, pageHead, dataBadge, growthPill, notice, empty } from '../lib/ui.js';
@@ -14,12 +16,19 @@ const BADGE_SORTS = ['up-and-coming', 'top-trending'];
 export function waveCard(w) {
   const best = w.copies[0];
   const [tpl, alt] = w.templates;
+  const st = w.stage;
+  const n = w.newest;
+  // The reason in plain view, with the copy it's based on so it can be checked.
+  const why = st.gap != null && n
+    ? html`Newest copy with 1K+: <b>${clean(n.g.name) || n.g.name}</b>, out ${daysText(n.days)} with ${short(n.g.playing)} playing. With a ${buildLabel(st.build)} build you'd come out ${st.gap} days after it.`
+    : st.why;
   return html`<a class="card wave" href="#/game/${w.hit.id}">
-    <div class="wave-top"><span class="pill ${w.stage.cls}" title="${w.stage.why}">${w.stage.text}</span></div>
+    <div class="wave-top"><span class="pill ${st.cls}">${st.text}</span></div>
+    <div class="wave-why">${why}</div>
     <div class="wave-tpl" title="${`What the copies kept. The blank is the part they swapped.${alt ? ` Some swapped another part: ${alt}` : ''}`}">${tpl || `“${clean(w.hit.name)}”`}</div>
     <div class="wave-hit">${img(w.hit.icon)}
       <div style="min-width:0"><span class="wave-lbl">The original</span><span class="gname">${w.hit.name}</span>
-        <span class="gsub">${short(w.hit.playing)} playing · ${w.late ? 'old place, new players' : `${age(w.hit.created)} old`}${w.hit.g7 != null && w.hit.g7d >= 2 ? ` · ${growth(w.hit.g7)} this week` : ''}</span></div></div>
+        <span class="gsub">${short(w.hit.playing)} playing · ${w.late ? 'old place, new players' : `${age(w.hit.created)} old`}${w.hit.g7 != null && w.hit.g7d >= 2 ? ` · ${growth(w.hit.g7)} ${w.hit.g7d >= 7 ? 'this week' : `in ${w.hit.g7d} days`}` : ''}</span></div></div>
     <div class="wave-nums">
       <div><b>${w.copies.length}</b><span>${w.copies.length === 1 ? 'copy' : 'copies'}</span></div>
       <div><b>${w.working}</b><span>with 1K+ playing</span></div>
@@ -46,7 +55,9 @@ export async function render(el, parts, query) {
   let shown = PAGE;
 
   el.innerHTML = html`${pageHead({ eyebrow: 'Breakouts', title: 'New games pulling players', lede: 'Games from the last few weeks that already have players, and hits other games are copying.' })}
-    <div class="section-head" style="margin-bottom:12px"><div><h2 class="h2">Copycat waves</h2><p>Games with the same name as a hit but one part swapped, like Snipe For Animals and Throw Food For Animals.</p></div><a class="link-more" href="#/ideas">Still worth copying? →</a></div>
+    <div class="section-head" style="margin-bottom:12px"><div><h2 class="h2">Copycat waves</h2><p>Games with the same name as a hit but one part swapped, like Snipe For Animals and Throw Food For Animals. Each one is timed from when you'd actually come out.</p></div><a class="link-more" href="#/ideas">Still worth copying? →</a></div>
+    <div class="row" style="gap:10px;margin-bottom:14px;flex-wrap:wrap"><span class="muted" style="font-size:13.5px">How long you need to build it</span>
+      <div class="seg" id="wbuild">${BUILD_TIMES.map(([d, l]) => html`<button data-build="${d}">${l}</button>`)}</div></div>
     <div id="waves">${loading('Loading Roblox charts…')}</div>
     <div class="section">
       <div class="section-head" style="margin-bottom:12px"><div><h2 class="h2">New and rising</h2><p id="rise-sub"></p></div><span id="badge"></span></div>
@@ -66,14 +77,20 @@ export async function render(el, parts, query) {
   off();
   el.querySelector('#badge').innerHTML = dataBadge(latest).s;
 
-  // Waves still taking copies first, the ones slowing down folded away.
-  const ws = allWaves(latest).filter((w) => w.fresh);
-  const live = ws.filter((w) => w.stage.key !== 'slowing');
-  const slow = ws.filter((w) => w.stage.key === 'slowing');
-  wavesEl.innerHTML = ws.length
-    ? html`${live.length ? html`<div class="waves">${live.map(waveCard)}</div>` : html`<div class="card tight muted" style="font-size:14px">No wave where new copies still get players right now.</div>`}
-      ${slow.length ? html`<details class="wave-more"><summary>Slowing down (${slow.length}): no copy from the last 3 weeks has 1K playing</summary><div class="waves">${slow.map(waveCard)}</div></details>` : ''}`.s
-    : html`<div class="card tight muted" style="font-size:14px">No copycat waves on the charts right now: no new hit has two or more copies yet.</div>`.s;
+  // Waves you'd still land in first, the rest folded away.
+  let build = buildDays();
+  const drawWaves = () => {
+    el.querySelectorAll('#wbuild button').forEach((b) => b.classList.toggle('on', Number(b.dataset.build) === build));
+    const ws = allWaves(latest, build).filter((w) => w.fresh);
+    const live = ws.filter((w) => w.stage.open);
+    const late = ws.filter((w) => !w.stage.open);
+    wavesEl.innerHTML = ws.length
+      ? html`${live.length ? html`<div class="waves">${live.map((w) => waveCard(w))}</div>` : html`<div class="card tight muted" style="font-size:14px">With a ${buildLabel(build)} build you'd come out over 3 weeks after the newest copy that got players in every wave on the charts. None is worth starting today.</div>`}
+        ${late.length ? html`<details class="wave-more"${live.length ? '' : ' open'}><summary>Too late or not working (${late.length})</summary><div class="waves">${late.map((w) => waveCard(w))}</div></details>` : ''}`.s
+      : html`<div class="card tight muted" style="font-size:14px">No copycat waves on the charts right now: no new hit has two or more copies yet.</div>`.s;
+  };
+  drawWaves();
+  on(el, 'click', '#wbuild button', (e, b) => { build = Number(b.dataset.build); setSettings({ ideaBuild: build }); drawWaves(); });
 
   const hours = historyHours(latest);
   if (!BREAKOUT_SORTS[sort]) sort = sessionStorage.getItem('sp:bo-sort2') || defaultBreakoutSort(latest);

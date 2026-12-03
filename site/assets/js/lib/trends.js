@@ -88,7 +88,7 @@ export function roomLabel(t) {
   if (topShare >= 0.75) return { text: 'One big game', cls: 'warn', score: 25, why: `The biggest game has ${Math.round(topShare * 100)}% of the players. Joining means taking it on.` };
   if (fresh === 0) return { text: 'Nothing new working', cls: 'down', score: 8, why: 'No game under 2 months old has 1K+ playing here.' };
   if (fresh === 3) return { text: 'Getting busy', cls: 'warn', score: 62, why: `${newWhy}.` };
-  return { text: 'Room to join', cls: 'up', score: fresh === 1 ? 90 : 78, why: `Players are here and only ${newWhy}.` };
+  return { text: 'Few new rivals', cls: 'up', score: fresh === 1 ? 90 : 78, why: `Only ${newWhy}.` };
 }
 
 export function keywordTrends(games) {

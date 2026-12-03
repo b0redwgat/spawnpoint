@@ -1,29 +1,28 @@
 import { html, on } from '../lib/util.js';
 import { short, age } from '../lib/format.js';
 import { loadLatest, onStatus } from '../lib/data.js';
-import { getSettings, setSettings } from '../lib/store.js';
+import { setSettings } from '../lib/store.js';
 import { claudeBox, claudePrompt } from '../lib/claude.js';
 import { img, icon, loading, pageHead, dataBadge, empty, toast } from '../lib/ui.js';
 import * as I from '../lib/ideas.js';
-import { weakGames, reskinPrompt } from '../lib/weak.js';
+import { weakGames, addLooks, reskinPrompt } from '../lib/weak.js';
 
 const GROUPS = [
-  ['now', "You'd still be early", 'Copies made in the last week or two are getting players, or nobody has copied it yet.'],
-  ['soon', 'Only if you finish fast', 'Copies still worked a couple of weeks ago. The longer you take, the worse this gets.'],
+  ['now', "You'd still land in time", "Start now and you'd come out within 2 weeks of the newest copy with 1K+ playing, or almost nobody has copied it yet."],
+  ['soon', 'Only if you finish fast', "You'd come out 2 to 3 weeks after the newest copy with 1K+ playing, or most new copies are getting nobody."],
 ];
 
 const makeLink = (text) => `#/make?idea=${encodeURIComponent(text)}`;
 const daysText = (d) => { const n = Math.floor(d); return n < 1 ? 'today' : n === 1 ? '1 day ago' : `${n} days ago`; };
 
 export async function render(el) {
-  let build = Number(getSettings().ideaBuild) || 7;
-  if (!I.BUILD_TIMES.some(([d]) => d === build)) build = 7;
+  let build = I.buildDays();
   let alive = true;
 
   el.innerHTML = html`${pageHead({
     eyebrow: 'Game Ideas',
     title: 'What to make next',
-    lede: "Ideas pulled from games blowing up right now. Each one is checked against the copies already out, so you can see if you'd land early or late.",
+    lede: "Ideas from the hits on the charts right now. Each one is checked against the copies already out and timed from the day you'd release, so you can see if you'd land in time.",
   })}
     <div class="idea-bar card tight">
       <div><span class="label" style="margin:0">How long will it take you to make?</span><span class="hint" style="margin:2px 0 0;display:block">Timing is worked out from the day you'd release.</span></div>
@@ -32,7 +31,7 @@ export async function render(el) {
     </div>
 
     <div class="section">
-      <div class="section-head"><div><h2 class="h2">Copy a hit while it still pays</h2>
+      <div class="section-head"><div><h2 class="h2">Copy a hit in time</h2>
         <p>Fresh hits and the games other studios made after them. A copy counts as working at 1K+ playing.</p></div></div>
       <div class="wk-legend idea-legend"><span><i class="c"></i>Copies with 1K+ playing</span><span><i class="f"></i>Copies under 1K</span><span><b class="accent">▲</b> Hit came out</span></div>
       <div id="prog">${loading('Loading Roblox charts…')}</div>
@@ -40,14 +39,14 @@ export async function render(el) {
     </div>
 
     <div class="section">
-      <div class="section-head"><div><h2 class="h2">Weak game, real demand</h2>
-        <p>Games with real players that players don't rate, and few others like them. The same game made properly, with a new skin, has a shot.</p></div></div>
+      <div class="section-head"><div><h2 class="h2">Big games with almost no copies</h2>
+        <p>Games with 3K+ playing from studios that aren't verified, where at most 2 other studios have a game with a similar name at 1K+. Whether one is badly made can't be read from the numbers, so its screenshots are here for you to judge. If it looks rough, the same loop made properly with a new skin has a shot.</p></div></div>
       <div id="weak"></div>
     </div>
 
     <div class="section">
       <div class="section-head"><div><h2 class="h2">Fresh mixes</h2>
-        <p>A theme that's hot right now in a game type that's still getting new hits, where nothing on the charts has both yet.</p></div></div>
+        <p>A theme from games under 2 months old with 1K+ playing, put in a game type that's still getting new hits, where nothing on the charts has both yet.</p></div></div>
       <div id="mixes"></div>
     </div>
 
@@ -125,7 +124,7 @@ export async function render(el) {
     }
     const late = graded.filter((c) => c.grade.v.group === 'late').sort(by);
     if (late.length) {
-      parts.push(html`<details class="late-list card tight"><summary><b>Too late to copy</b> <span class="faint">${late.length} hit${late.length === 1 ? '' : 's'} where new copies aren't getting players</span></summary>
+      parts.push(html`<details class="late-list card tight"><summary><b>Too late to copy</b> <span class="faint">${late.length} hit${late.length === 1 ? '' : 's'} you'd reach too late, or where copies flop</span></summary>
         ${late.map((c) => html`<a class="late-row" href="#/game/${c.hit.id}">${img(c.hit.icon)}<span class="late-name"><b>${c.hit.name}</b><span class="faint">${c.grade.why}</span></span><span class="pill down">${c.grade.v.text}</span></a>`)}</details>`);
     }
     if (!pending && !graded.length) parts.push(empty('No hits to check', 'Nothing fresh on the charts has enough players right now.'));
@@ -149,25 +148,32 @@ export async function render(el) {
       });
   }
 
-  // ---------- weak games with real demand ----------
+  // ---------- real demand, little competition ----------
   const weak = weakGames(latest).slice(0, 10);
   const weakEl = $('#weak');
+  const weakRow = (r) => {
+    const g = r.g;
+    const named = r.rivals ? `${r.rivals} game${r.rivals === 1 ? '' : 's'} with a similar name at 1K+` : 'no game with a similar name at 1K+';
+    const genre = r.genre ? ` · ${r.genreCount} other ${r.genre} game${r.genreCount === 1 ? '' : 's'} at 1K+` : '';
+    const shots = r.shots === undefined ? html`<span class="faint weak-shots-note">Loading screenshots…</span>`
+      : r.shots === null ? html`<span class="faint weak-shots-note">Couldn't load screenshots</span>`
+        : !r.shots.length ? html`<span class="faint weak-shots-note">No screenshots on its page</span>`
+          : r.shots.slice(0, 4).map((u) => html`<img src="${u}" alt="" loading="lazy">`);
+    return html`<div class="idea-row">
+        <a class="late-row" href="#/game/${g.id}">${img(g.icon)}<span class="late-name"><b>${g.name}</b>
+          <span class="faint">${short(g.playing)} playing · ${age(g.created)} old · ${named}${genre}</span></span></a>
+        ${r.facts.length ? html`<span class="weak-why">${r.facts.map((x) => html`<span class="pill ${x.soft ? '' : 'warn'}" title="${x.tip}">${x.text}</span>`)}</span>` : ''}
+        <button class="btn sm" type="button" data-reskin="${g.id}">${icon('copy')} Reskin it with Claude</button>
+      </div>
+      <a class="weak-shots" href="#/game/${g.id}" title="Open the game">${shots}</a>`;
+  };
   weakEl.innerHTML = weak.length
-    ? html`<div class="card flush">${weak.map((r) => {
-      const g = r.g;
-      const others = r.rivals ? `${r.rivals} similar game${r.rivals === 1 ? '' : 's'} at 1K+` : 'no similar game at 1K+';
-      const busy = r.crowd >= 4 ? ` · “${r.type}” games are crowded` : '';
-      return html`<div class="weak-item">
-        <div class="idea-row">
-          <a class="late-row" href="#/game/${g.id}">${img(g.icon)}<span class="late-name"><b>${g.name}</b>
-            <span class="faint">${short(g.playing)} playing · ${age(g.created)} old · ${others}${busy}</span></span></a>
-          <span class="weak-why">${r.reasons.map((x) => html`<span class="pill ${x.soft ? '' : 'warn'}" title="${x.tip}">${x.text}</span>`)}</span>
-          <button class="btn sm" type="button" data-reskin="${g.id}">${icon('copy')} Reskin it with Claude</button>
-        </div>
-        <div class="weak-ai" data-ai="${g.id}"></div>
-      </div>`;
-    })}</div>`.s
-    : html`<div class="card tight muted" style="font-size:14px">Nothing right now: every game on the charts with 2K+ playing is either well liked or has plenty of rivals.</div>`.s;
+    ? html`<div class="card flush">${weak.map((r) => html`<div class="weak-item" data-weak="${r.g.id}"><div class="weak-body">${weakRow(r)}</div><div class="weak-ai" data-ai="${r.g.id}"></div></div>`)}</div>`.s
+    : html`<div class="card tight muted" style="font-size:14px">Nothing right now: every game on the charts with 3K+ playing comes from a verified studio, already has 3+ copies at 1K+, or is in a game type where 8+ studios have a new game at 1K+.</div>`.s;
+  addLooks(weak, (r) => {
+    const body = alive && weakEl.querySelector(`[data-weak="${r.g.id}"] .weak-body`);
+    if (body) body.innerHTML = weakRow(r).s;
+  });
 
   on(el, 'click', '[data-reskin]', (e, b) => {
     const r = weak.find((x) => String(x.g.id) === b.dataset.reskin);
@@ -222,7 +228,7 @@ export async function render(el) {
         ${rel.good.map((l) => html`<li class="good">${l}</li>`)}
         ${rel.warn.map((l) => html`<li class="warn">${l}</li>`)}
         ${rel.bad.map((l) => html`<li class="bad">${l}</li>`)}
-        ${!rel.good.length && !rel.warn.length && !rel.bad.length ? html`<li>Nothing like it on the charts right now. That could be a gap, or a sign nobody wants it.</li>` : ''}
+        ${!rel.good.length && !rel.warn.length && !rel.bad.length ? html`<li>It doesn't use any hot theme, game type or copycat wave tracked here. That could be a gap, or a sign nobody wants it.</li>` : ''}
       </ul>
       <div class="row idea-result-foot"><span class="pill idea-check" data-check="${idea.name}">Checking name…</span>
         <a class="btn sm ghost" href="${makeLink(idea.what ? `${idea.name}. ${idea.what}` : idea.name)}">Plan it ${icon('arrow')}</a></div>`.s;
@@ -231,11 +237,11 @@ export async function render(el) {
     I.checkName(idea.name).then((r) => {
       const taken = r.exact.find((g) => g.playing >= I.WORKING);
       const [cls, text, tip] = taken ? ['down', 'Taken', `“${taken.name}” already has ${short(taken.playing)} playing`]
-        : rel.bad.length && !rel.good.length ? ['down', 'Late trend', 'It leans on a wave where new copies stopped getting players']
-          : rel.good.length && rel.bad.length ? ['warn', 'Mixed', 'Part of it is hot, part of it is played out']
-          : rel.warn.length ? ['warn', 'Be quick', 'It rides a wave that is about to close']
-            : rel.good.length ? ['up', 'Rides a trend', 'It uses something that is getting players right now']
-              : ['', 'Untested', 'No game on the charts is like it'];
+        : rel.bad.length && !rel.good.length ? ['down', 'Late trend', rel.bad[0]]
+          : rel.good.length && rel.bad.length ? ['warn', 'Mixed', `${rel.good[0]}. But: ${rel.bad[0]}`]
+          : rel.warn.length ? ['warn', 'Be quick', rel.warn[0]]
+            : rel.good.length ? ['up', 'Rides a trend', rel.good[0]]
+              : ['', 'No match', "It doesn't share a hot theme, game type or copycat wave tracked here"];
       v.className = `pill ${cls}`;
       v.textContent = text;
       v.title = tip;
@@ -297,7 +303,7 @@ function nameChip(r) {
   }
   const close = r.close[0];
   if (close) return html`<a class="pill warn idea-check" href="#/game/${close.id}" title="${close.name}">Close: ${I.clean(close.name) || close.name} · ${short(close.playing)}</a>`;
-  return html`<span class="pill up idea-check" title="No game with these words came up in Roblox search">Name's free</span>`;
+  return html`<span class="pill up idea-check" title="No game with all these words came up in the first page of Roblox search results">Looks free</span>`;
 }
 
 function card(c) {
@@ -337,8 +343,8 @@ function card(c) {
           ${w.w ? html`<i class="c" style="height:${(w.w / max) * 70}%"></i>` : ''}
         </div>`;
       })}</div>
-      ${hitCol >= 0 ? html`<div class="wk-marks w8">${g.weeks.map((_, i) => html`<span>${i === hitCol ? html`<b title="The hit came out this week">▲</b>` : ''}</span>`)}</div>` : ''}
-      <div class="wk-axis"><span>8 weeks ago</span><span>This week</span></div>
+      ${hitCol >= 0 ? html`<div class="wk-marks w8">${g.weeks.map((_, i) => html`<span>${i === hitCol ? html`<b title="${`The hit came out ${hitWeek === 0 ? 'this week' : hitWeek === 1 ? 'last week' : `${hitWeek} weeks ago`}`}">▲</b>` : ''}</span>`)}</div>` : ''}
+      <div class="wk-axis"><span>7 weeks ago</span><span>This week</span></div>
     </div>` : ''}
     ${ideas.length ? html`<div class="idea-rows">
       <div class="idea-rows-head"><span class="label" style="margin:0">Same shape, not used by the copies we found</span>${winSide ? html`<span class="faint">Copies that got players mostly change ${winSide}</span>` : ''}</div>
@@ -366,9 +372,9 @@ function aiPrompt({ latest, themes, formats, graded, build }) {
     'What is happening on Roblox right now (from the charts and Roblox search):',
     fresh.length ? 'Fresh hits almost nobody has copied yet:' : '',
     ...fresh.map((c) => `- ${q(c.hit.name)}: ${short(c.hit.playing)} playing, ${Math.floor(I.daysOld(c.hit) ?? 0)} days old`),
-    paying.length ? 'Copycat waves where new copies still get players:' : '',
+    paying.length ? `Copycat waves the developer could still land in with a ${I.buildLabel(build)} build:` : '',
     ...paying.map((c) => `- ${q(c.hit.name)}${c.grade.newest ? `, newest working copy ${q(c.grade.newest.name)} (${short(c.grade.newest.playing)} playing, ${Math.floor(c.grade.newest.d)} days old)` : ''}`),
-    over.length ? 'Waves that are over (new copies get nobody), avoid these:' : '',
+    over.length ? 'Waves that are too late to start, avoid these:' : '',
     ...over.map((c) => `- ${q(c.hit.name)}`),
     `Themes getting players: ${themes.slice(0, 10).map((t) => t.word).join(', ')}`,
     `Game types still getting new hits: ${formats.filter((f) => !f.frame).slice(0, 6).map((f) => `${f.label} (${f.young.length} under 2 months old with 1K+ playing)`).join(', ')}`,

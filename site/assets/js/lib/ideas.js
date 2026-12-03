@@ -7,14 +7,14 @@
 import { daysSince, short } from './format.js';
 import { clean, norm, stem } from './names.js';
 import { waves, breakouts } from './breakouts.js';
+import { BUILD_TIMES, buildLabel, buildDays, daysText, OPEN_GAP, CLOSING_GAP } from './copies.js';
 import { search, getGames } from './roblox.js';
 
 export const WORKING = 1000;   // players for a copy to count as working
 const RECENT = 14;             // "new copies" means made in the last 2 weeks
 const WINDOW = 120;            // copies older than this belong to some other wave
 
-export const BUILD_TIMES = [[3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']];
-export const buildLabel = (d) => (BUILD_TIMES.find(([n]) => n === d) || [0, `${d} days`])[1];
+export { BUILD_TIMES, buildLabel, buildDays };
 export const daysOld = (g) => daysSince(g?.created);
 
 // ---------- names ----------
@@ -304,12 +304,12 @@ export async function findCopies(cand, latest) {
 
 export const VERDICTS = {
   first: { key: 'first', text: 'Barely copied', cls: 'up', group: 'now', rank: 0 },
-  go: { key: 'go', text: 'Copies still landing', cls: 'up', group: 'now', rank: 1 },
+  go: { key: 'go', text: 'Still time', cls: 'up', group: 'now', rank: 1 },
   hurry: { key: 'hurry', text: 'Closing', cls: 'warn', group: 'soon', rank: 2 },
-  over: { key: 'over', text: 'Too late', cls: 'down', group: 'late', rank: 3 },
+  over: { key: 'over', text: 'Too late to start', cls: 'down', group: 'late', rank: 3 },
   dud: { key: 'dud', text: 'Copies flop', cls: 'down', group: 'late', rank: 4 },
 };
-const days = (d) => { const n = Math.floor(d); return n < 1 ? 'today' : n === 1 ? '1 day ago' : `${n} days ago`; };
+const days = daysText;
 const quote = (s) => `“${clean(s) || s}”`;
 
 /**
@@ -334,7 +334,7 @@ export function grade(hit, copies, build) {
     v = VERDICTS.first;
     why = list.length ? `Only ${list.length} ${list.length === 1 ? 'copy' : 'copies'} from other studios so far.` : 'No other studio has copied it yet.';
     lines.push(why);
-    if (hitDays != null) lines.push(hitDays <= 90 ? `It came out ${days(hitDays)} and has ${short(hit.playing)} playing.` : `It's ${Math.floor(hitDays / 30)} months old but only just took off: ${short(hit.playing)} playing now.`);
+    if (hitDays != null) lines.push(hitDays <= 90 ? `It came out ${days(hitDays)} and has ${short(hit.playing)} playing.` : `Its place is ${Math.floor(hitDays / 30)} months old. It has ${short(hit.playing)} playing now.`);
     if (working.length) lines.push(`${quote(working[0].name)} already copied it and has ${short(working[0].playing)} playing.`);
   } else if (!working.length) {
     v = VERDICTS.dud;
@@ -343,24 +343,28 @@ export function grade(hit, copies, build) {
   } else {
     gap = Math.floor(newest.d) + build;
     const rate = recent.length ? recentWorking.length / recent.length : 0;
-    if (recent.length >= 3 && !recentWorking.length) v = VERDICTS.over;
-    else if (gap <= 14 && (recent.length < 5 || rate >= 0.1)) v = VERDICTS.go;
-    else if (gap <= 28) v = VERDICTS.hurry;
+    // Most new copies getting nobody means the wave is drying up even if one got lucky.
+    const thin = recent.length >= 3 && rate < 0.2;
+    const dead = recent.length >= 3 && !recentWorking.length;
+    if (dead) v = VERDICTS.over;
+    else if (gap <= OPEN_GAP && !thin) v = VERDICTS.go;
+    else if (gap <= CLOSING_GAP) v = VERDICTS.hurry;
     else v = VERDICTS.over;
     lines.push(`Newest copy with 1K+ playing: ${quote(newest.name)}, out ${days(newest.d)}, ${short(newest.playing)} playing.`);
     lines.push(recent.length ? `Last 2 weeks: ${recentWorking.length} of ${recent.length} new ${recent.length === 1 ? 'copy has' : 'copies have'} 1K+ playing.` : 'No new copies in the last 2 weeks.');
-    lines.push(`With a ${label} build you'd come out about ${gap} days after it.`);
-    why = v === VERDICTS.over && recent.length >= 3 && !recentWorking.length
-      ? `0 of the ${recent.length} copies from the last 2 weeks has 1K playing.`
-      : v === VERDICTS.over ? `The last copy that got 1K+ players came out ${days(newest.d)}. You'd be ${gap} days behind it.`
-        : v === VERDICTS.hurry ? `The newest working copy is ${Math.floor(newest.d)} days old. With a ${label} build you'd land ${gap} days after it.`
-          : `A copy that came out ${days(newest.d)} already has ${short(newest.playing)} playing.`;
+    lines.push(`Start now with a ${label} build and you'd come out about ${gap} days after it.`);
+    const land = `With a ${label} build you'd come out about ${gap} days after it`;
+    why = dead ? `0 of the ${recent.length} copies from the last 2 weeks has 1K playing.`
+      : v === VERDICTS.over ? `The newest copy with 1K+ playing came out ${days(newest.d)}. ${land}, over 3 weeks behind.`
+        : v === VERDICTS.hurry && thin && gap <= OPEN_GAP ? `Only ${recentWorking.length} of the ${recent.length} copies from the last 2 weeks got 1K playing.`
+          : v === VERDICTS.hurry ? `The newest copy with 1K+ playing came out ${days(newest.d)}. ${land}. Copies that far behind sometimes still get players.`
+            : `${quote(newest.name)} came out ${days(newest.d)} and has ${short(newest.playing)} playing. ${land}.`;
   }
 
   // The original losing players drags every copy down with it.
   if (hit.g7 != null && hit.g7d >= 3) {
     if (hit.g7 <= -0.3 && v.group === 'now') v = VERDICTS.hurry;
-    lines.push(`The original is ${hit.g7 >= 0 ? 'up' : 'down'} ${Math.round(Math.abs(hit.g7) * 100)}% this week.`);
+    lines.push(`The original is ${hit.g7 >= 0 ? 'up' : 'down'} ${Math.round(Math.abs(hit.g7) * 100)}% ${hit.g7d >= 7 ? 'this week' : `in ${hit.g7d} days`}.`);
   }
   return { v, why, lines, list, working, recent, recentWorking, newest, first, weeks, gap };
 }

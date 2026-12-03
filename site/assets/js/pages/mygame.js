@@ -40,7 +40,7 @@ export async function render(el) {
   const card = (g) => {
     const t = latest?.byId.get(g.id);
     const playing = live.get(g.id) ?? t?.playing ?? g.playing;
-    const change = t?.g24 != null ? { v: t.g24, when: 'today' } : t?.g7 != null && t.g7d >= 2 ? { v: t.g7, when: 'this week' } : null;
+    const change = t?.g24 != null ? { v: t.g24, when: 'vs yesterday' } : t?.g7 != null && t.g7d >= 2 ? { v: t.g7, when: t.g7d >= 7 ? 'vs last week' : `vs ${t.g7d} days ago` } : null;
     return html`<div class="card mine-card">
       <a class="mine-main" href="#/game/${g.id}">${img(g.icon, 'gicon')}
         <span class="mine-text"><b>${g.name}</b>

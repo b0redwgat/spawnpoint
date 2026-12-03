@@ -1,7 +1,7 @@
-// Looks at icon pixels to judge how much an icon stands out in a row of others.
-// Heuristics only: colour, contrast, subject separation and busyness.
-
-import { clamp } from './util.js';
+// Looks at icon pixels to judge which icons in a row catch the eye.
+// Everything is ranked against the other icons in the same row, never
+// against a fixed scale, so a score can't top out just because an icon
+// is bright.
 
 export function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -13,83 +13,133 @@ export function loadImage(src) {
   });
 }
 
-export function features(img) {
-  const N = 64;
+const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const f3 = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+function toLab(r, g, b) {
+  const R = lin(r), G = lin(g), B = lin(b);
+  const x = f3((R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047);
+  const y = f3(R * 0.2126 + G * 0.7152 + B * 0.0722);
+  const z = f3((R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+
+/** The image as a small grid of Lab colours (how eyes see colour difference). */
+export function labGrid(img, N = 48) {
+  const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+  const W = N, H = Math.max(8, Math.round((N * h0) / w0));
   const c = document.createElement('canvas');
-  c.width = c.height = N;
+  c.width = W; c.height = H;
   const x = c.getContext('2d', { willReadFrequently: true });
-  const s = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
-  const sx = ((img.naturalWidth || img.width) - s) / 2, sy = ((img.naturalHeight || img.height) - s) / 2;
-  x.drawImage(img, sx, sy, s, s, 0, 0, N, N);
-  const d = x.getImageData(0, 0, N, N).data;
-  const lum = new Float32Array(N * N);
-  let sumL = 0, sumS = 0, mr = 0, mg = 0, mb = 0;
-  let rgS = 0, rgS2 = 0, ybS = 0, ybS2 = 0;
-  let cL = 0, cN = 0, bL = 0, bN = 0, cR = 0, cG = 0, cB = 0, bR = 0, bG = 0, bB = 0, cS = 0, bS = 0;
-  const hues = new Float32Array(12);
-  for (let i = 0; i < N * N; i++) {
-    const r = d[i * 4] / 255, g = d[i * 4 + 1] / 255, b = d[i * 4 + 2] / 255;
-    const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    const sat = mx ? (mx - mn) / mx : 0;
-    lum[i] = L; sumL += L; sumS += sat; mr += r; mg += g; mb += b;
-    const rg = r - g, yb = 0.5 * (r + g) - b;
-    rgS += rg; rgS2 += rg * rg; ybS += yb; ybS2 += yb * yb;
-    if (mx - mn > 0.08) {
-      let h;
-      if (mx === r) h = ((g - b) / (mx - mn) + 6) % 6; else if (mx === g) h = (b - r) / (mx - mn) + 2; else h = (r - g) / (mx - mn) + 4;
-      hues[Math.floor(h * 2) % 12] += sat;
+  x.drawImage(img, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H).data;
+  const lab = new Float32Array(W * H * 3);
+  for (let i = 0; i < W * H; i++) {
+    const [L, a, b] = toLab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+    lab[i * 3] = L; lab[i * 3 + 1] = a; lab[i * 3 + 2] = b;
+  }
+  return { W, H, lab };
+}
+
+// Page colour behind the row in Roblox's dark and light themes.
+const PAGE = { dark: [8, 0, 0], light: [97, 0, 0] };
+
+export const MEASURES = {
+  colour: { name: 'Colour strength', better: 'high' },
+  contrast: { name: 'Contrast', better: 'high' },
+  subject: { name: 'Clear main subject', better: 'high' },
+  calm: { name: 'Not too busy', better: 'low' },
+};
+
+/**
+ * Ranks a row of icons by how much each one pulls the eye: how far its
+ * colours sit from the average colour of the row and the page behind it
+ * (the idea behind frequency-tuned saliency maps). An icon that looks like
+ * everything around it scores low however bright it is.
+ * Also measures colour strength, contrast, subject and busyness, each
+ * ranked within the row. Rank 1 is best. Entries for missing grids are null.
+ */
+export function rankRow(grids, theme = 'dark') {
+  const ok = grids.filter(Boolean);
+  if (!ok.length) return grids.map(() => null);
+  // Average colour of the row, with the page counted as one more tile.
+  const m = [0, 0, 0];
+  for (const g of ok) {
+    const n = g.lab.length / 3;
+    const s = [0, 0, 0];
+    for (let i = 0; i < g.lab.length; i += 3) { s[0] += g.lab[i]; s[1] += g.lab[i + 1]; s[2] += g.lab[i + 2]; }
+    for (let k = 0; k < 3; k++) m[k] += s[k] / n;
+  }
+  const page = PAGE[theme] || PAGE.dark;
+  for (let k = 0; k < 3; k++) m[k] = (m[k] + page[k]) / (ok.length + 1);
+
+  const out = grids.map((g) => {
+    if (!g) return null;
+    const { W, H, lab } = g;
+    const n = W * H;
+    const dist = new Float32Array(n);
+    let chroma = 0, sumL = 0, sumL2 = 0, busy = 0;
+    const cen = [0, 0, 0], bor = [0, 0, 0];
+    let cN = 0, bN = 0;
+    for (let i = 0; i < n; i++) {
+      const L = lab[i * 3], a = lab[i * 3 + 1], b = lab[i * 3 + 2];
+      const dl = L - m[0], da = a - m[1], db = b - m[2];
+      // Lightness counts for less than hue and saturation: a white icon on a
+      // dark page is noticed, but a strong colour is noticed more.
+      dist[i] = Math.sqrt(0.5 * dl * dl + da * da + db * db);
+      chroma += Math.hypot(a, b);
+      sumL += L; sumL2 += L * L;
+      const px = i % W, py = (i / W) | 0;
+      if (px > W * 0.25 && px < W * 0.75 && py > H * 0.25 && py < H * 0.75) { cen[0] += L; cen[1] += a; cen[2] += b; cN++; }
+      if (px < W * 0.12 || px >= W * 0.88 || py < H * 0.12 || py >= H * 0.88) { bor[0] += L; bor[1] += a; bor[2] += b; bN++; }
+      if (px < W - 1) busy += Math.abs(lab[(i + 1) * 3] - L);
+      if (py < H - 1) busy += Math.abs(lab[(i + W) * 3] - L);
     }
-    const px = i % N, py = Math.floor(i / N);
-    const center = px > N * 0.25 && px < N * 0.75 && py > N * 0.25 && py < N * 0.75;
-    const border = px < N * 0.12 || px > N * 0.88 || py < N * 0.12 || py > N * 0.88;
-    if (center) { cL += L; cN++; cR += r; cG += g; cB += b; cS += sat; }
-    if (border) { bL += L; bN++; bR += r; bG += g; bB += b; bS += sat; }
+    const sorted = Array.from(dist).sort((p, q) => q - p);
+    const k30 = Math.max(1, Math.floor(n * 0.3));
+    let top = 0;
+    for (let i = 0; i < k30; i++) top += sorted[i];
+    const mean = sorted.reduce((p, q) => p + q, 0) / n;
+    const meanL = sumL / n;
+    return {
+      // Half the whole icon, half its strongest 30%: a small bright subject on a
+      // plain background still counts.
+      pull: 0.5 * mean + 0.5 * (top / k30),
+      colour: chroma / n,
+      contrast: Math.sqrt(Math.max(0, sumL2 / n - meanL * meanL)),
+      subject: Math.hypot(cen[0] / cN - bor[0] / bN, cen[1] / cN - bor[1] / bN, cen[2] / cN - bor[2] / bN),
+      calm: busy / (2 * n),
+    };
+  });
+
+  const live = out.filter(Boolean);
+  for (const key of ['pull', ...Object.keys(MEASURES)]) {
+    const low = MEASURES[key]?.better === 'low';
+    const order = [...live].sort((p, q) => (low ? p[key] - q[key] : q[key] - p[key]));
+    const best = order[0][key];
+    order.forEach((r, i) => {
+      r.rank = r.rank || {};
+      r.rank[key] = i + 1;
+      r.share = r.share || {};
+      // How close it gets to the best icon in the row on this measure, 0-1.
+      r.share[key] = low ? (r[key] ? Math.min(1, best / r[key]) : 1) : (best ? r[key] / best : 1);
+    });
   }
-  const n = N * N;
-  const meanL = sumL / n;
-  let varL = 0;
-  for (let i = 0; i < n; i++) varL += (lum[i] - meanL) ** 2;
-  let edges = 0;
-  for (let y = 0; y < N - 1; y++) for (let xx = 0; xx < N - 1; xx++) {
-    const i = y * N + xx;
-    edges += Math.abs(lum[i + 1] - lum[i]) + Math.abs(lum[i + N] - lum[i]);
-  }
-  const sdRg = Math.sqrt(Math.max(0, rgS2 / n - (rgS / n) ** 2)), sdYb = Math.sqrt(Math.max(0, ybS2 / n - (ybS / n) ** 2));
-  const colorful = Math.sqrt(sdRg ** 2 + sdYb ** 2) + 0.3 * Math.sqrt((rgS / n) ** 2 + (ybS / n) ** 2);
-  const centerColorGap = Math.hypot(cR / cN - bR / bN, cG / cN - bG / bN, cB / cN - bB / bN);
-  const centerPop = Math.abs(cL / cN - bL / bN) * 0.6 + centerColorGap * 0.4 + Math.max(0, cS / cN - bS / bN) * 0.3;
-  let hue = 0;
-  for (let k = 1; k < 12; k++) if (hues[k] > hues[hue]) hue = k;
-  return {
-    lum: meanL, sat: sumS / n, colorful, contrast: Math.sqrt(varL / n), edges: edges / ((N - 1) * (N - 1) * 2),
-    centerPop, mean: [mr / n, mg / n, mb / n], hue: hue * 30,
-  };
+  return out;
 }
 
-const avg = (arr, k) => arr.reduce((a, f) => a + f[k], 0) / (arr.length || 1);
+export const ordinal = (n) => {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+  return n + s;
+};
 
-/** Score 0-100 for how much `t` stands out among `others` (feature objects). */
-export function standOut(t, others) {
-  const dist = others.length ? others.reduce((a, o) => a + Math.hypot(t.mean[0] - o.mean[0], t.mean[1] - o.mean[1], t.mean[2] - o.mean[2]), 0) / others.length : 0.3;
-  const rowColor = avg(others, 'colorful');
-  const parts = {
-    distinct: clamp(dist / 0.42, 0, 1),
-    color: clamp(0.5 + (t.colorful - rowColor) / 0.35, 0, 1) * 0.6 + clamp(t.colorful / 0.55, 0, 1) * 0.4,
-    contrast: clamp(t.contrast / 0.27, 0, 1),
-    subject: clamp(t.centerPop / 0.28, 0, 1),
-    clean: 1 - clamp((t.edges - 0.09) / 0.12, 0, 1),
-  };
-  const score = 100 * (parts.distinct * 0.3 + parts.color * 0.22 + parts.contrast * 0.18 + parts.subject * 0.18 + parts.clean * 0.12);
-  return { score: Math.round(score), parts, dist };
-}
-
-export function tipsFor(parts) {
+/** Tips for the measures where an icon sits in the bottom half of its row. */
+export function tipsFor(r, count, bestName = {}) {
+  const half = Math.ceil(count / 2);
   const tips = [];
-  if (parts.distinct < 0.45) tips.push({ k: 'distinct', title: 'It blends into the row', text: 'Its overall colour is close to the icons around it. Try a background colour none of the top games use.' });
-  if (parts.color < 0.45) tips.push({ k: 'color', title: 'Colours are flat', text: 'The row is more colourful. Push saturation and use two strong, opposite colours.' });
-  if (parts.contrast < 0.45) tips.push({ k: 'contrast', title: 'Low contrast', text: 'Light and dark areas are too close. Add a bright highlight or a darker background so it reads at small size.' });
-  if (parts.subject < 0.45) tips.push({ k: 'subject', title: 'No clear subject', text: 'The middle does not separate from the edges. Put one big character or object in the centre and simplify behind it.' });
-  if (parts.clean < 0.45) tips.push({ k: 'clean', title: 'Too busy', text: 'Lots of small detail turns to noise at phone size. Cut the clutter and make the main thing bigger.' });
+  const by = (k) => (bestName[k] ? ` ${bestName[k]} does this best here.` : '');
+  if (r.rank.colour > half) tips.push({ k: 'colour', title: 'Weaker colour than most of the row', text: `Push saturation and use two strong, opposite colours.${by('colour')}` });
+  if (r.rank.contrast > half) tips.push({ k: 'contrast', title: 'Less contrast than most of the row', text: `Light and dark parts sit close together, so it goes flat at small size. Add a bright highlight or a darker background.${by('contrast')}` });
+  if (r.rank.subject > half) tips.push({ k: 'subject', title: 'The main thing doesn\'t separate as well', text: `The middle blends into the edges more than most icons here. Put one big character or object in the centre and make the background plainer.${by('subject')}` });
+  if (r.rank.calm > half) tips.push({ k: 'calm', title: 'Busier than most of the row', text: `More small detail than most icons here, which turns to noise on a phone. Cut the clutter and make the main thing bigger.${by('calm')}` });
   return tips;
 }

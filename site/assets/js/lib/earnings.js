@@ -6,6 +6,11 @@
 
 import { getSettings } from './store.js';
 
+/** Whole days the spark covers: one point per 6 hours, at most 7 days. 0 means under a day. */
+export function sparkDays(g) {
+  return Math.min(7, Math.floor((g.spark || []).length / 4));
+}
+
 export function avgPlayers(g) {
   const s = (g.spark || []).filter((v) => v != null);
   if (s.length >= 4) return s.reduce((a, b) => a + b, 0) / s.length;
@@ -23,7 +28,7 @@ export function estimate(g) {
   const usdMonth = robuxMonth * devex;
   return {
     players, rate, mult, topEarner, devex,
-    basis: (g.spark || []).filter((v) => v != null).length >= 4 ? '7-day average players' : 'players right now',
+    basis: (g.spark || []).filter((v) => v != null).length >= 4 ? `${Math.max(1, sparkDays(g))}-day average players` : 'players right now',
     robuxMonth, usdMonth, usdYear: usdMonth * 12, low: usdMonth * 0.5, high: usdMonth * 2,
     robuxDay: robuxMonth / 30,
   };

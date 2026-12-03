@@ -11,7 +11,7 @@ const NAV = [
   {
     label: 'Find', match: ['breakouts', 'find', 'trend', 'charts', 'game'], items: [
       { href: '#/breakouts', ic: 'rocket', title: 'Breakouts', text: 'New games pulling players, and copycat waves' },
-      { href: '#/find', ic: 'trend', title: 'Trend Finder', text: 'Game types growing or with room to join' },
+      { href: '#/find', ic: 'trend', title: 'Trend Finder', text: 'Game types growing or with few new rivals' },
       { href: '#/charts', ic: 'chart', title: 'Charts', text: 'Every Roblox chart, with growth and earnings' },
     ],
   },

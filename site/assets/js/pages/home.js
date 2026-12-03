@@ -8,6 +8,7 @@ import { myGames } from '../lib/mine.js';
 import { sparkline } from '../lib/charts.js';
 import { clean } from '../lib/names.js';
 import { waveCard, copyTag } from './breakouts.js';
+import { buildLabel } from '../lib/copies.js';
 
 export async function render(el) {
   const mine = myGames();
@@ -23,7 +24,7 @@ export async function render(el) {
     </div>
 
     <section>
-      <div class="section-head"><div><h2 class="h2">Copycat waves</h2><p>New hits where the latest copies still get players.</p></div><a class="link-more" href="#/breakouts">All waves →</a></div>
+      <div class="section-head"><div><h2 class="h2">Copycat waves</h2><p>Waves you'd still land in if you started building today.</p></div><a class="link-more" href="#/breakouts">All waves →</a></div>
       <div id="waves">${loading()}</div>
     </section>
 
@@ -60,10 +61,11 @@ export async function render(el) {
   off();
   note.innerHTML = html`${dataBadge(latest)} <span>${short(latest.games.length)} games on the charts</span>`;
 
-  const ws = waves(latest).filter((w) => w.stage.key !== 'slowing');
+  const all = waves(latest);
+  const ws = all.filter((w) => w.stage.open);
   el.querySelector('#waves').innerHTML = ws.length
-    ? html`<div class="waves">${ws.slice(0, 3).map(waveCard)}</div>`
-    : html`<div class="card tight muted" style="font-size:14px">No wave where new copies still get players right now. <a class="link-more" href="#/breakouts">See the ones slowing down →</a></div>`;
+    ? html`<div class="waves">${ws.slice(0, 3).map((w) => waveCard(w))}</div>`
+    : html`<div class="card tight muted" style="font-size:14px">${all.length ? `With a ${buildLabel(all[0].stage.build)} build you'd come out over 3 weeks after the newest copy that got players in every wave right now, so none is worth starting today.` : 'No copycat waves on the charts right now.'} <a class="link-more" href="#/breakouts">See the waves →</a></div>`;
 
   // New and rising: games under a month old, by growth once there is history.
   const sort = defaultBreakoutSort(latest);
@@ -85,8 +87,9 @@ export async function render(el) {
   const tr = allTrends(latest);
   const hot = sortTrends(tr.keywords, 'fastest').slice(0, 8);
   const grown = hot.some((t) => t.growth != null);
-  if (!grown) el.querySelector('#hot-title').textContent = 'Hot game types';
-  el.querySelector('#hot-sub').textContent = grown ? 'Game types by player growth this week.'
+  if (!grown) el.querySelector('#hot-title').textContent = 'Game types with new hits';
+  const basis = Math.max(0, ...hot.map((t) => t.growthBasis || 0));
+  el.querySelector('#hot-sub').textContent = grown ? `Game types by player growth ${basis >= 7 ? 'this week' : `over the last ${basis} days`}.`
     : 'Most studios with a game under 2 months old at 1K+ playing.';
   el.querySelector('#hot').innerHTML = hot.length ? html`${hot.map((t) => html`<a class="mover" href="#/trend/${encodeURIComponent(t.key)}">
       <span class="trend-icons">${t.games.slice(0, 3).map((g) => img(g.icon))}</span>

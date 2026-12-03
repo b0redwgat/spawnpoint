@@ -44,7 +44,7 @@ export async function render(el, parts, query) {
     const explain = {
       biggest: 'Most players right now across every game of that type.',
       fastest: growthReady ? 'Biggest player growth over the last week (weighted by players).' : 'There isn\'t a week of history yet, so this shows the types where the most studios have a game under 2 months old at 1K+ playing.',
-      open: 'Fewest studios with a game under 2 months old already at 1K+ playing. 1 or 2 is room to join, 4+ is crowded, 8+ is packed. Hover a label for the count.',
+      open: 'Fewest studios with a game under 2 months old already at 1K+ playing. 1 or 2 is few new rivals, 4+ is crowded, 8+ is packed. Hover a label for the count.',
     }[mode];
     el.querySelector('#explain').innerHTML = notice(html`<b>${MODES.find((m) => m.id === mode).label}.</b> ${explain}`).s;
 
