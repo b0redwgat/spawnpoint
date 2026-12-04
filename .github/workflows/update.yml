@@ -2,9 +2,12 @@ name: Update data and deploy
 
 # Every hour: pull the Roblox charts, add a point to each game's player history,
 # and publish the site to GitHub Pages. Also runs when you push or press "Run workflow".
+# GitHub skips about half of scheduled runs, so it is asked twice an hour. Two runs
+# in the same hour just update that hour's point.
 on:
   schedule:
     - cron: '7 * * * *'
+    - cron: '37 * * * *'
   push:
     branches: [main]
   workflow_dispatch:
