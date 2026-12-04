@@ -2,7 +2,7 @@ import { html, on, copyText, repoInfo } from '../lib/util.js';
 import { short, int, pct, usd, robux, age, ago, likeRatio, growth, dateShort } from '../lib/format.js';
 import { liveGame, getGames, getThumbs, getPasses, getBadgeCount, gameUrl, dashboardUrl } from '../lib/roblox.js';
 import { loadLatest, getHistory, seriesPoints, addSample, getSamples } from '../lib/data.js';
-import { estimate, sparkDays } from '../lib/earnings.js';
+import { estimate, sparkDays, rateText, TOP_MULT } from '../lib/earnings.js';
 import { lineChart } from '../lib/charts.js';
 import { icon, img, loading, empty, statBox, toast, notice } from '../lib/ui.js';
 import { isMine as onMyList, addMine, removeMine, restoreMine, refreshMine } from '../lib/mine.js';
@@ -77,13 +77,16 @@ export async function renderGame(el, id) {
       <div class="card">
         <div class="card-title">Earnings estimate</div>
         <div class="stat-value" style="font-size:34px">${usd(e.usdMonth)}<span class="muted" style="font-size:16px;font-weight:600"> / month</span></div>
-        <div class="muted" style="font-size:14px;margin-top:2px">A guess: it could be half this or double (${usd(e.low)} to ${usd(e.high)})</div>
+        <div class="muted" style="font-size:14px;margin-top:2px">A guess: likely somewhere from ${usd(e.low)} to ${usd(e.high)}</div>
         <div class="divider"></div>
-        <div class="kv"><span>Per year</span><b>${usd(e.usdYear)}</b></div>
         <div class="kv"><span>Robux per day</span><b>${robux(e.robuxDay)}</b></div>
         <div class="kv"><span>Based on</span><b>${short(e.players)} ${e.basis}</b></div>
-        <div class="kv"><span>Rate</span><b>R$ ${e.rate} / player-hour${e.topEarner ? ' × 1.75' : ''}</b></div>
-        <p class="hint">Roblox doesn't publish earnings. This uses ${e.basis}, a typical Robux-per-hour rate${e.topEarner ? ', and a boost because it is on the Top Earning chart' : ''}, and the DevEx rate. <a class="accent" href="#/settings">Change the rate</a>.</p>
+        <div class="kv"><span>Rate</span><b>R$ ${rateText(e.rate)} / player-hour</b></div>
+        <p class="hint">Roblox doesn't publish earnings. ${e.topEarner
+          ? `It's on Roblox's Top Earning chart, so it gets ${TOP_MULT} times the typical R$ ${rateText(e.base)} per player-hour. Roblox's yearly totals only add up if the biggest sellers make several times what most games do.`
+          : `R$ ${rateText(e.base)} per player-hour is about the middle of what developers have shared about their own games: around R$ ${rateText(e.lowRate)} if a game barely sells anything, R$ ${rateText(e.highRate)} or more if it sells well.`}
+          ${e.averaged ? '' : ' It hasn\'t been tracked for a day yet, and players go up and down over a day, so this can be well off.'}
+          <a class="accent" href="#/settings">Change the rate</a>.</p>
       </div>
     </div>
 

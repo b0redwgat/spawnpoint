@@ -11,25 +11,31 @@ export const defaults = {
   customImageBase: '',
   customImageKey: '',
   customImageModel: '',
-  robuxPerPlayerHour: 4,
+  earnRate: 0.4,                    // Robux per player-hour for a typical game (see lib/earnings.js)
   devexRate: 0.0038,
   robloxUser: '',
 };
 
-// The old writing-AI settings (Claude prompts replaced them). Dropped so a saved
+// The old writing-AI settings (Claude prompts replaced them) are dropped so a saved
 // API key doesn't sit in storage with no way to see it; the next save clears it.
-const GONE = ['textProvider', 'customBase', 'customKey', 'customModel'];
+// robuxPerPlayerHour was the old earnings rate (4, far too high), saved into every
+// browser by any settings change, so it is dropped too and earnRate starts fresh.
+const GONE = ['textProvider', 'customBase', 'customKey', 'customModel', 'robuxPerPlayerHour'];
 
-export function getSettings() {
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(KEY + 'settings') || '{}') || {}; } catch { /* broken JSON: use defaults */ }
-  for (const k of GONE) delete saved[k];
-  return { ...defaults, ...saved };
-}
-export function setSettings(patch) {
-  const s = { ...getSettings(), ...patch };
-  localStorage.setItem(KEY + 'settings', JSON.stringify(s));
+function saved() {
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem(KEY + 'settings') || '{}') || {}; } catch { /* broken JSON: use defaults */ }
+  for (const k of GONE) delete s[k];
   return s;
+}
+export function getSettings() {
+  return { ...defaults, ...saved() };
+}
+// Saves only what was changed, so a better default later still reaches this browser.
+export function setSettings(patch) {
+  const s = { ...saved(), ...patch };
+  localStorage.setItem(KEY + 'settings', JSON.stringify(s));
+  return { ...defaults, ...s };
 }
 
 export function getList(name) {

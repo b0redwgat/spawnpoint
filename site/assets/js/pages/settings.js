@@ -2,6 +2,7 @@ import { html, on, download, repoInfo } from '../lib/util.js';
 import { dateTime, int } from '../lib/format.js';
 import { getSettings, setSettings, defaults, exportAll, importAll, clearAll, icons as gallery } from '../lib/store.js';
 import { loadLatest } from '../lib/data.js';
+import { TOP_MULT } from '../lib/earnings.js';
 import { icon, pageHead, toast, confirmBox, notice, img } from '../lib/ui.js';
 import { myGames } from '../lib/mine.js';
 
@@ -45,7 +46,7 @@ export async function render(el) {
       <section class="card set-sec">
         <div class="set-head"><h2 class="h3">Earnings estimate</h2><p class="muted">Roblox does not share what games earn, so earnings are a guess: average players × hours × Robux per player-hour.</p></div>
         <div class="grid g2" style="gap:12px">
-          <div class="field"><label class="label" for="rate">Robux per player-hour</label><input class="input" id="rate" data-s="robuxPerPlayerHour" type="number" min="0.1" step="0.1" value="${s.robuxPerPlayerHour}"><div class="hint">Default ${defaults.robuxPerPlayerHour}. Games with strong monetization can be 2 to 3 times that.</div></div>
+          <div class="field"><label class="label" for="rate">Robux per player-hour, typical game</label><input class="input" id="rate" data-s="earnRate" type="number" min="0.01" step="0.05" value="${s.earnRate}"><div class="hint">Default ${defaults.earnRate}, about the middle of what developers have shared about their own games. Games on the Top Earning chart get ${TOP_MULT} times this.</div></div>
           <div class="field"><label class="label" for="devex">DevEx rate (USD per Robux)</label><input class="input" id="devex" data-s="devexRate" type="number" min="0.001" step="0.0001" value="${s.devexRate}"><div class="hint">Default ${defaults.devexRate}.</div></div>
         </div>
       </section>
