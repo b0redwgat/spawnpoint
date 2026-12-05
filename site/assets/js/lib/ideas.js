@@ -1,16 +1,16 @@
 // Game ideas from what is blowing up right now, each one graded on timing.
-// Copying a hit only pays while new copies still get players, so every idea is
+// Copying a hit only pays while new copies still blow up, so every idea is
 // checked against the copies already out: when they started, when the newest one
-// with real players came out, and whether the name is taken. All of it is math on
+// that hit 10K+ playing came out, and whether the name is taken. All of it is math on
 // Roblox data. Claude only writes extra ideas, and those get the same checks.
 
 import { daysSince, short } from './format.js';
 import { clean, norm, stem } from './names.js';
 import { waves, breakouts } from './breakouts.js';
-import { BUILD_TIMES, buildLabel, buildDays, daysText, OPEN_GAP, CLOSING_GAP } from './copies.js';
+import { BUILD_TIMES, buildLabel, buildDays, daysText, OPEN_GAP, CLOSING_GAP, BIG, GAMBLE } from './copies.js';
 import { search, getGames } from './roblox.js';
 
-export const WORKING = 1000;   // players for a copy to count as working
+export const WORKING = 1000;   // players for a game to count as getting players (blowing up is BIG, 10K)
 const RECENT = 14;             // "new copies" means made in the last 2 weeks
 const WINDOW = 120;            // copies older than this belong to some other wave
 
@@ -306,42 +306,60 @@ export const VERDICTS = {
   first: { key: 'first', text: 'Barely copied', cls: 'up', group: 'now', rank: 0 },
   go: { key: 'go', text: 'Still time', cls: 'up', group: 'now', rank: 1 },
   hurry: { key: 'hurry', text: 'Closing', cls: 'warn', group: 'soon', rank: 2 },
+  early: { key: 'early', text: 'Too soon to tell', cls: 'warn', group: 'soon', rank: 2 },
   over: { key: 'over', text: 'Too late to start', cls: 'down', group: 'late', rank: 3 },
-  dud: { key: 'dud', text: 'Copies flop', cls: 'down', group: 'late', rank: 4 },
+  small: { key: 'small', text: 'Copies stay small', cls: 'down', group: 'late', rank: 4 },
+  dud: { key: 'dud', text: 'Copies flop', cls: 'down', group: 'late', rank: 5 },
 };
 const days = daysText;
 const quote = (s) => `“${clean(s) || s}”`;
+const copiesWord = (n) => `${n} ${n === 1 ? 'copy' : 'copies'}`;
 
 /**
- * Compares when you'd finish with when the copies that still get players came out.
+ * Compares when you'd come out with when the newest copy that blew up (10K+ playing) came out.
  * build: days you need to make it.
  */
 export function grade(hit, copies, build) {
   const list = copies.map((c) => ({ ...c, d: daysSince(c.created) })).filter((c) => c.d != null && c.d >= 0);
   const working = list.filter((c) => c.playing >= WORKING);
+  const big = list.filter((c) => c.playing >= BIG);
   const recent = list.filter((c) => c.d <= RECENT);
   const recentWorking = recent.filter((c) => c.playing >= WORKING);
-  const newest = working.reduce((a, c) => (!a || c.d < a.d ? c : a), null);
+  const newest = big.reduce((a, c) => (!a || c.d < a.d ? c : a), null);
   const first = list.reduce((a, c) => (!a || c.d > a.d ? c : a), null);
   const weeks = Array.from({ length: 8 }, () => ({ w: 0, n: 0 }));
-  for (const c of list) { const k = Math.floor(c.d / 7); if (k < 8) weeks[7 - k][c.playing >= WORKING ? 'w' : 'n']++; }
+  for (const c of list) { const k = Math.floor(c.d / 7); if (k < 8) weeks[7 - k][c.playing >= BIG ? 'w' : 'n']++; }
   const hitDays = daysSince(hit.created);
   const label = buildLabel(build);
   const lines = [];
   let v, why, gap = null;
 
-  if (list.length < 3) {
+  // A copy that already blew up is the clock, however few copies there are.
+  if (list.length < 3 && !big.length) {
     v = VERDICTS.first;
-    why = list.length ? `Only ${list.length} ${list.length === 1 ? 'copy' : 'copies'} from other studios so far.` : 'No other studio has copied it yet.';
+    why = list.length ? `Only ${copiesWord(list.length)} from other studios so far.` : 'No other studio has copied it yet.';
     lines.push(why);
     if (hitDays != null) lines.push(hitDays <= 90 ? `It came out ${days(hitDays)} and has ${short(hit.playing)} playing.` : `Its place is ${Math.floor(hitDays / 30)} months old. It has ${short(hit.playing)} playing now.`);
     if (working.length) lines.push(`${quote(working[0].name)} already copied it and has ${short(working[0].playing)} playing.`);
-  } else if (!working.length) {
-    v = VERDICTS.dud;
-    why = `None of the ${list.length} copies has 1K playing. Players are sticking with the original.`;
+  } else if (!big.length) {
+    const best = list[0];
+    if (first.d <= RECENT) {
+      v = VERDICTS.early;
+      why = `All ${list.length} copies came out in the last 2 weeks and none has 10K playing yet.`;
+    } else if (best.playing >= WORKING) {
+      v = VERDICTS.small;
+      why = `None of the ${list.length} copies has 10K playing. The biggest, ${quote(best.name)}, has ${short(best.playing)}.`;
+    } else {
+      v = VERDICTS.dud;
+      why = `None of the ${list.length} copies has 1K playing. Players are sticking with the original.`;
+    }
     lines.push(why);
+    if (v === VERDICTS.early) lines.push(`The biggest so far, ${quote(best.name)}, came out ${days(best.d)} and has ${short(best.playing)} playing.`);
   } else {
     gap = Math.floor(newest.d) + build;
+    // The copies made after the newest blow-up show whether new ones can still take off.
+    const after = list.filter((c) => c.d < newest.d);
+    const bestAfter = after[0];
     const rate = recent.length ? recentWorking.length / recent.length : 0;
     // Most new copies getting nobody means the wave is drying up even if one got lucky.
     const thin = recent.length >= 3 && rate < 0.2;
@@ -350,14 +368,17 @@ export function grade(hit, copies, build) {
     else if (gap <= OPEN_GAP && !thin) v = VERDICTS.go;
     else if (gap <= CLOSING_GAP) v = VERDICTS.hurry;
     else v = VERDICTS.over;
-    lines.push(`Newest copy with 1K+ playing: ${quote(newest.name)}, out ${days(newest.d)}, ${short(newest.playing)} playing.`);
-    lines.push(recent.length ? `Last 2 weeks: ${recentWorking.length} of ${recent.length} new ${recent.length === 1 ? 'copy has' : 'copies have'} 1K+ playing.` : 'No new copies in the last 2 weeks.');
+    const since = after.length > 1 ? `${after.length} copies came out after it, and the best of them has ${short(bestAfter.playing)} playing.`
+      : after.length ? `1 copy came out after it, and it has ${short(bestAfter.playing)} playing.`
+        : 'No copies have come out since.';
+    lines.push(`Newest copy with 10K+ playing: ${quote(newest.name)}, out ${days(newest.d)}, ${short(newest.playing)} playing.`);
+    lines.push(since);
     lines.push(`Start now with a ${label} build and you'd come out about ${gap} days after it.`);
     const land = `With a ${label} build you'd come out about ${gap} days after it`;
     why = dead ? `0 of the ${recent.length} copies from the last 2 weeks has 1K playing.`
-      : v === VERDICTS.over ? `The newest copy with 1K+ playing came out ${days(newest.d)}. ${land}, over 3 weeks behind.`
+      : v === VERDICTS.over ? `The newest copy with 10K+ playing came out ${days(newest.d)}. ${since} ${land}, over 3 weeks behind.`
         : v === VERDICTS.hurry && thin && gap <= OPEN_GAP ? `Only ${recentWorking.length} of the ${recent.length} copies from the last 2 weeks got 1K playing.`
-          : v === VERDICTS.hurry ? `The newest copy with 1K+ playing came out ${days(newest.d)}. ${land}. Copies that far behind sometimes still get players.`
+          : v === VERDICTS.hurry ? `The newest copy with 10K+ playing came out ${days(newest.d)}. ${land}. ${GAMBLE}`
             : `${quote(newest.name)} came out ${days(newest.d)} and has ${short(newest.playing)} playing. ${land}.`;
   }
 
@@ -366,7 +387,7 @@ export function grade(hit, copies, build) {
     if (hit.g7 <= -0.3 && v.group === 'now') v = VERDICTS.hurry;
     lines.push(`The original is ${hit.g7 >= 0 ? 'up' : 'down'} ${Math.round(Math.abs(hit.g7) * 100)}% ${hit.g7d >= 7 ? 'this week' : `in ${hit.g7d} days`}.`);
   }
-  return { v, why, lines, list, working, recent, recentWorking, newest, first, weeks, gap };
+  return { v, why, lines, list, working, big, recent, recentWorking, newest, first, weeks, gap };
 }
 
 // ---------- name ideas ----------

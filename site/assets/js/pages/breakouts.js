@@ -20,7 +20,7 @@ export function waveCard(w) {
   const n = w.newest;
   // The reason in plain view, with the copy it's based on so it can be checked.
   const why = st.gap != null && n
-    ? html`Newest copy with 1K+: <b>${clean(n.g.name) || n.g.name}</b>, out ${daysText(n.days)} with ${short(n.g.playing)} playing. With a ${buildLabel(st.build)} build you'd come out ${st.gap} days after it.`
+    ? html`Newest copy with 10K+: <b>${clean(n.g.name) || n.g.name}</b>, out ${daysText(n.days)} with ${short(n.g.playing)} playing. With a ${buildLabel(st.build)} build you'd come out ${st.gap} days after it.`
     : st.why;
   return html`<a class="card wave" href="#/game/${w.hit.id}">
     <div class="wave-top"><span class="pill ${st.cls}">${st.text}</span></div>
@@ -31,8 +31,8 @@ export function waveCard(w) {
         <span class="gsub">${short(w.hit.playing)} playing · ${w.late ? 'old place, new players' : `${age(w.hit.created)} old`}${w.hit.g7 != null && w.hit.g7d >= 2 ? ` · ${growth(w.hit.g7)} ${w.hit.g7d >= 7 ? 'this week' : `in ${w.hit.g7d} days`}` : ''}</span></div></div>
     <div class="wave-nums">
       <div><b>${w.copies.length}</b><span>${w.copies.length === 1 ? 'copy' : 'copies'}</span></div>
-      <div><b>${w.working}</b><span>with 1K+ playing</span></div>
-      <div><b>${w.newest ? `${Math.floor(w.newest.days)}d` : '—'}</b><span>newest 1K+ copy</span></div>
+      <div><b>${w.big}</b><span>with 10K+ playing</span></div>
+      <div><b>${w.newest ? `${Math.floor(w.newest.days)}d` : '—'}</b><span>since the newest 10K+ copy</span></div>
     </div>
     <div class="wave-foot"><span class="trend-icons">${w.copies.slice(0, 4).map((g) => img(g.icon))}</span>
       <span class="wave-best">Biggest copy: <b>${best.name}</b> · ${short(best.playing)}</span></div>
@@ -85,8 +85,8 @@ export async function render(el, parts, query) {
     const live = ws.filter((w) => w.stage.open);
     const late = ws.filter((w) => !w.stage.open);
     wavesEl.innerHTML = ws.length
-      ? html`${live.length ? html`<div class="waves">${live.map((w) => waveCard(w))}</div>` : html`<div class="card tight muted" style="font-size:14px">With a ${buildLabel(build)} build you'd come out over 3 weeks after the newest copy that got players in every wave on the charts. None is worth starting today.</div>`}
-        ${late.length ? html`<details class="wave-more"${live.length ? '' : ' open'}><summary>Too late or not working (${late.length})</summary><div class="waves">${late.map((w) => waveCard(w))}</div></details>` : ''}`.s
+      ? html`${live.length ? html`<div class="waves">${live.map((w) => waveCard(w))}</div>` : html`<div class="card tight muted" style="font-size:14px">No wave on the charts has a copy with 10K+ playing that came out recently enough to catch with a ${buildLabel(build)} build. None is worth starting today.</div>`}
+        ${late.length ? html`<details class="wave-more"${live.length ? '' : ' open'}><summary>Too late or copies don't take off (${late.length})</summary><div class="waves">${late.map((w) => waveCard(w))}</div></details>` : ''}`.s
       : html`<div class="card tight muted" style="font-size:14px">No copycat waves on the charts right now: no new hit has two or more copies yet.</div>`.s;
   };
   drawWaves();

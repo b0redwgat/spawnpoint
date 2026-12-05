@@ -6,7 +6,7 @@
 // A game's original is the matching game that came out before it, from another
 // creator, with 1K+ playing. A copycat wave is a game with 2+ copies.
 
-import { daysSince } from './format.js';
+import { daysSince, short } from './format.js';
 import { clean, stem } from './names.js';
 import { getSettings } from './store.js';
 
@@ -172,13 +172,18 @@ export function copyOf(latest, g) {
 const days = (t) => Math.max(0, (Date.now() - t) / 86400000);
 
 // ---------- timing ----------
-// A copy only works if it comes out while copies are still getting players.
+// A copy is only worth making while new copies are still blowing up, and a copy
+// only counts as blowing up at 10K+ playing. 1K+ isn't proof: in the Throw Food
+// For Animals wave, every copy that hit 10K+ came out 3 to 5 weeks ago, and the
+// copies after them (7 in 3 weeks) topped out at 1.8K.
 // Starting now, yours comes out after your build time, so what matters is how
-// far behind the newest copy that got players you'd land.
-// 2 weeks behind is still in the wave (a reskin that worked for us was on the
-// charts about 2 weeks after the game it copied); over 3 weeks is too late.
+// far behind the newest copy with 10K+ playing you'd land. In the waves we've
+// checked, the copies that hit 10K+ came out 1 to 2 weeks apart, so 2 weeks
+// behind is still in the wave and over 3 weeks is too late.
+export const BIG = 10000;
 export const OPEN_GAP = 14;
 export const CLOSING_GAP = 21;
+export const GAMBLE = "In the waves we've checked, copies that hit 10K+ came out about 1 to 2 weeks apart, so this is a gamble.";
 export const BUILD_TIMES = [[3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']];
 export const buildLabel = (d) => (BUILD_TIMES.find(([n]) => n === d) || [0, `${d} days`])[1];
 export const buildDays = () => {
@@ -193,29 +198,33 @@ export const daysText = (d) => { const n = Math.floor(d); return n < 1 ? 'today'
  */
 export function waveStage(w, build = buildDays()) {
   const label = buildLabel(build);
-  if (!w.working) {
-    return w.started <= 14
-      ? { key: 'untested', open: false, text: 'Too soon to tell', cls: 'warn', why: 'The copies came out in the last 2 weeks and none has 1K playing yet.' }
+  const best = w.copies[0];
+  if (!w.big) {
+    if (w.started <= 14) return { key: 'untested', open: false, text: 'Too soon to tell', cls: 'warn', why: 'The copies came out in the last 2 weeks and none has 10K playing yet.' };
+    return best && best.playing >= WORKING
+      ? { key: 'small', open: false, text: 'Copies stay small', cls: 'down', why: `None of the ${w.copies.length} copies has 10K playing. The biggest has ${short(best.playing)}.` }
       : { key: 'flop', open: false, text: 'Copies flop', cls: 'down', why: `None of the ${w.copies.length} copies has 1K playing.` };
   }
   if (w.recent14 >= 3 && !w.recentWorking14) {
     return { key: 'late', open: false, text: 'New copies get nobody', cls: 'down', why: `${w.recent14} copies came out in the last 2 weeks and none has 1K playing.` };
   }
-  if (!w.newest) return { key: 'unknown', open: false, text: 'Dates unknown', cls: 'warn', why: 'Some copies have 1K+ playing, but it isn\'t known when they came out.' };
+  if (!w.newest) return { key: 'unknown', open: false, text: 'Dates unknown', cls: 'warn', why: 'Some copies have 10K+ playing, but it isn\'t known when they came out.' };
   const gap = Math.floor(w.newest.days) + build;
-  const why = `The newest copy with 1K+ playing came out ${daysText(w.newest.days)}. Start now with a ${label} build and you'd come out about ${gap} days after it.`;
+  const why = `The newest copy with 10K+ playing came out ${daysText(w.newest.days)}. Start now with a ${label} build and you'd come out about ${gap} days after it.`;
   if (gap <= OPEN_GAP) {
     const crowded = w.working >= 8;
     return { key: 'open', open: true, gap, text: crowded ? 'Still time, crowded' : 'Still time', cls: crowded ? 'warn' : 'up', why: crowded ? `${why} ${w.working} copies already have 1K+.` : why };
   }
-  if (gap <= CLOSING_GAP) return { key: 'closing', open: true, gap, text: 'Closing', cls: 'warn', why: `${why} Copies that far behind sometimes still get players.` };
-  return { key: 'late', open: false, gap, text: 'Too late to start', cls: 'down', why: `${why} That's over 3 weeks behind the last copy that got players.` };
+  if (gap <= CLOSING_GAP) return { key: 'closing', open: true, gap, text: 'Closing', cls: 'warn', why: `${why} ${GAMBLE}` };
+  return { key: 'late', open: false, gap, text: 'Too late to start', cls: 'down', why: `${why} That's over 3 weeks behind the last copy that blew up.` };
 }
 
 /**
  * Copycat waves: a game with 2+ copies from other creators.
- * Each: { hit, hitAge, late, parent, top, topAge, copies, working, copyPlaying,
+ * Each: { hit, hitAge, late, parent, top, topAge, copies, working, big, copyPlaying,
  *         recent, recent14, recentWorking14, started, newest, templates, stage, fresh }
+ * working counts copies with 1K+ playing, big those with 10K+; newest is the
+ * newest copy with 10K+.
  * hit is the first game, top the biggest one (often a copy that beat it).
  * Copies are the games whose original is the hit, plus copies of those that
  * still match the hit's name.
@@ -243,7 +252,7 @@ export function allWaves(latest, build = buildDays()) {
     const dated = [...list.values()].filter((k) => k.when != null).sort((a, b) => a.when - b.when);
     const copies = [...list.values()].map((k) => k.g).sort((a, b) => (b.playing || 0) - (a.playing || 0));
     const working = copies.filter((g) => g.playing >= WORKING);
-    const newestNode = dated.filter((k) => k.g.playing >= WORKING).pop() || null;
+    const newestNode = dated.filter((k) => k.g.playing >= BIG).pop() || null;
     const started = dated.length >= 2 ? days(dated[1].when) : dated.length ? days(dated[0].when) : 999;   // when the second copy came out
     const newest = newestNode ? { g: newestNode.g, days: days(newestNode.when) } : null;
     const hitAge = n.late ? null : daysSince(n.g.created);
@@ -261,6 +270,7 @@ export function allWaves(latest, build = buildDays()) {
       topAge,
       copies,
       working: working.length,
+      big: copies.filter((g) => g.playing >= BIG).length,
       copyPlaying: copies.reduce((a, g) => a + (g.playing || 0), 0),
       recent: dated.filter((k) => days(k.when) <= 30).length,
       recent14: recent14.length,

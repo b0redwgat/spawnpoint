@@ -8,8 +8,8 @@ import * as I from '../lib/ideas.js';
 import { weakGames, addLooks, reskinPrompt } from '../lib/weak.js';
 
 const GROUPS = [
-  ['now', "You'd still land in time", "Start now and you'd come out within 2 weeks of the newest copy with 1K+ playing, or almost nobody has copied it yet."],
-  ['soon', 'Only if you finish fast', "You'd come out 2 to 3 weeks after the newest copy with 1K+ playing, or most new copies are getting nobody."],
+  ['now', "You'd still land in time", "A copy came out recently and hit 10K+ playing, and you'd come out within 2 weeks of it. Or almost nobody has copied the hit yet."],
+  ['soon', 'Only if you finish fast', "You'd come out 2 to 3 weeks after the newest copy with 10K+ playing, most new copies are getting nobody, or the copies are too new to tell."],
 ];
 
 const makeLink = (text) => `#/make?idea=${encodeURIComponent(text)}`;
@@ -32,8 +32,8 @@ export async function render(el) {
 
     <div class="section">
       <div class="section-head"><div><h2 class="h2">Copy a hit in time</h2>
-        <p>Fresh hits and the games other studios made after them. A copy counts as working at 1K+ playing.</p></div></div>
-      <div class="wk-legend idea-legend"><span><i class="c"></i>Copies with 1K+ playing</span><span><i class="f"></i>Copies under 1K</span><span><b class="accent">▲</b> Hit came out</span></div>
+        <p>Fresh hits and the games other studios made after them. A copy only counts as blowing up at 10K+ playing, and the timing is worked out from the newest one that did.</p></div></div>
+      <div class="wk-legend idea-legend"><span><i class="c"></i>Copies with 10K+ playing</span><span><i class="f"></i>Copies under 10K</span><span><b class="accent">▲</b> Hit came out</span></div>
       <div id="prog">${loading('Loading Roblox charts…')}</div>
       <div id="groups"></div>
     </div>
@@ -118,13 +118,13 @@ export async function render(el) {
       parts.splice(1, 0, html`<div class="idea-group"><div class="idea-group-head"><h3 class="h3">Nobody has copied these yet</h3><span class="faint">Big fresh games with almost no copies by name. You'd be one of the first, but there's no proof copies work yet.</span></div>
         <div class="card flush idea-fresh">${fresh.map((c) => html`<div class="idea-row">
           <a class="late-row" href="#/game/${c.hit.id}">${img(c.hit.icon)}<span class="late-name"><b>${c.hit.name}</b>
-            <span class="faint">${short(c.hit.playing)} playing · out ${daysText(I.daysOld(c.hit) ?? 0)} · ${c.grade.list.length ? `${c.grade.list.length} ${c.grade.list.length === 1 ? 'copy' : 'copies'}${c.grade.working.length ? `, ${c.grade.working.length} with 1K+` : ''}` : 'no copies found'}</span></span></a>
+            <span class="faint">${short(c.hit.playing)} playing · out ${daysText(I.daysOld(c.hit) ?? 0)} · ${c.grade.list.length ? `${c.grade.list.length} ${c.grade.list.length === 1 ? 'copy' : 'copies'}${c.grade.big.length ? `, ${c.grade.big.length} with 10K+` : c.grade.working.length ? `, ${c.grade.working.length} with 1K+` : ''}` : 'no copies found'}</span></span></a>
           <a class="btn sm ghost" href="${makeLink(`A game like “${I.clean(c.hit.name)}” (${short(c.hit.playing)} playing, came out ${daysText(I.daysOld(c.hit) ?? 0)}), with my own twist.`)}">Plan a game like it ${icon('arrow')}</a>
         </div>`)}</div></div>`);
     }
     const late = graded.filter((c) => c.grade.v.group === 'late').sort(by);
     if (late.length) {
-      parts.push(html`<details class="late-list card tight"><summary><b>Too late to copy</b> <span class="faint">${late.length} hit${late.length === 1 ? '' : 's'} you'd reach too late, or where copies flop</span></summary>
+      parts.push(html`<details class="late-list card tight"><summary><b>Too late to copy</b> <span class="faint">${late.length} hit${late.length === 1 ? '' : 's'} you'd reach too late, or where no copy blew up</span></summary>
         ${late.map((c) => html`<a class="late-row" href="#/game/${c.hit.id}">${img(c.hit.icon)}<span class="late-name"><b>${c.hit.name}</b><span class="faint">${c.grade.why}</span></span><span class="pill down">${c.grade.v.text}</span></a>`)}</details>`);
     }
     if (!pending && !graded.length) parts.push(empty('No hits to check', 'Nothing fresh on the charts has enough players right now.'));
@@ -314,7 +314,7 @@ function card(c) {
   const hitCol = hitWeek < 8 ? 7 - hitWeek : -1;
   const max = Math.max(1, ...g.weeks.map((w) => w.w + w.n));
   const third = g.newest
-    ? html`<div><b>${Math.floor(g.newest.d)}d</b><span>since the newest 1K+ copy</span></div>`
+    ? html`<div><b>${Math.floor(g.newest.d)}d</b><span>since the newest 10K+ copy</span></div>`
     : html`<div><b>${age(hit.created)}</b><span>since the hit came out</span></div>`;
   const side = I.copySide(c.copies || []);
   const winSide = side === 'verb' ? 'the action' : side === 'subject' ? 'the ending' : '';
@@ -329,7 +329,7 @@ function card(c) {
     </div>
     <div class="wave-nums">
       <div><b>${g.list.length}</b><span>copies found</span></div>
-      <div><b>${g.working.length}</b><span>with 1K+ playing</span></div>
+      <div><b>${g.big.length}</b><span>with 10K+ playing</span></div>
       ${third}
     </div>
     <ul class="idea-why">${g.lines.map((l) => html`<li>${l}</li>`)}</ul>
@@ -337,7 +337,7 @@ function card(c) {
       <div class="weeks w8">${g.weeks.map((w, i) => {
         const ago = 7 - i;
         const when = ago === 0 ? 'This week' : ago === 1 ? 'Last week' : `${ago} weeks ago`;
-        return html`<div class="wk" title="${`${when}: ${w.w} copies with 1K+ playing, ${w.n} under 1K`}">
+        return html`<div class="wk" title="${`${when}: ${w.w} copies with 10K+ playing, ${w.n} under 10K`}">
           <span class="wk-n">${w.w + w.n || ''}</span>
           ${w.n ? html`<i class="f" style="height:${(w.n / max) * 70}%"></i>` : ''}
           ${w.w ? html`<i class="c" style="height:${(w.w / max) * 70}%"></i>` : ''}
@@ -373,7 +373,7 @@ function aiPrompt({ latest, themes, formats, graded, build }) {
     fresh.length ? 'Fresh hits almost nobody has copied yet:' : '',
     ...fresh.map((c) => `- ${q(c.hit.name)}: ${short(c.hit.playing)} playing, ${Math.floor(I.daysOld(c.hit) ?? 0)} days old`),
     paying.length ? `Copycat waves the developer could still land in with a ${I.buildLabel(build)} build:` : '',
-    ...paying.map((c) => `- ${q(c.hit.name)}${c.grade.newest ? `, newest working copy ${q(c.grade.newest.name)} (${short(c.grade.newest.playing)} playing, ${Math.floor(c.grade.newest.d)} days old)` : ''}`),
+    ...paying.map((c) => `- ${q(c.hit.name)}${c.grade.newest ? `, newest copy with 10K+ playing ${q(c.grade.newest.name)} (${short(c.grade.newest.playing)} playing, ${Math.floor(c.grade.newest.d)} days old)` : ''}`),
     over.length ? 'Waves that are too late to start, avoid these:' : '',
     ...over.map((c) => `- ${q(c.hit.name)}`),
     `Themes getting players: ${themes.slice(0, 10).map((t) => t.word).join(', ')}`,

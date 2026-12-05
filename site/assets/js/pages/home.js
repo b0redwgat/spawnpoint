@@ -65,7 +65,7 @@ export async function render(el) {
   const ws = all.filter((w) => w.stage.open);
   el.querySelector('#waves').innerHTML = ws.length
     ? html`<div class="waves">${ws.slice(0, 3).map((w) => waveCard(w))}</div>`
-    : html`<div class="card tight muted" style="font-size:14px">${all.length ? `With a ${buildLabel(all[0].stage.build)} build you'd come out over 3 weeks after the newest copy that got players in every wave right now, so none is worth starting today.` : 'No copycat waves on the charts right now.'} <a class="link-more" href="#/breakouts">See the waves →</a></div>`;
+    : html`<div class="card tight muted" style="font-size:14px">${all.length ? `No wave has a copy with 10K+ playing that came out recently enough to catch with a ${buildLabel(all[0].stage.build)} build, so none is worth starting today.` : 'No copycat waves on the charts right now.'} <a class="link-more" href="#/breakouts">See the waves →</a></div>`;
 
   // New and rising: games under a month old, by growth once there is history.
   const sort = defaultBreakoutSort(latest);
