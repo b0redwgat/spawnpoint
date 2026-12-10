@@ -59,7 +59,7 @@ export async function render(el) {
     return off;
   }
   off();
-  note.innerHTML = html`${dataBadge(latest)} <span>${short(latest.games.length)} games on the charts</span>`;
+  note.innerHTML = html`${dataBadge(latest)} <span title="Every game on a Roblox chart, plus every game with 1K+ playing that the charts leave out (from Rolimons)">${short(latest.games.length)} games tracked</span>`;
 
   const all = waves(latest);
   const ws = all.filter((w) => w.stage.open);

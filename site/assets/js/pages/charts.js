@@ -34,7 +34,7 @@ export async function render(el, parts) {
   if (!AGES.some(([d]) => d === maxAge)) maxAge = 0;
   if (maxAge) col = 'pace';
 
-  el.innerHTML = html`${pageHead({ eyebrow: 'Charts', title: 'Roblox charts', lede: 'Players, growth over a day and a week, and a rough earnings estimate for every game on the charts.' })}
+  el.innerHTML = html`${pageHead({ eyebrow: 'Charts', title: 'Roblox charts', lede: 'Players, growth over a day and a week, and a rough earnings estimate for every game on the charts, plus every game with 1K+ playing they leave out.' })}
     <div class="tabs" id="tabs"></div>
     <div class="spread wrap-ok" style="margin-bottom:14px;flex-wrap:wrap">
       <div class="row wrap-ok"><input class="input" id="filter" placeholder="Filter games…" style="width:220px;height:36px"><select class="select" id="genre" style="width:190px;height:36px"><option value="">All genres</option></select>

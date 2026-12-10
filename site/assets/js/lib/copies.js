@@ -1,10 +1,16 @@
 // Which games copy which.
 //
-// Two names match when they only differ in one spot and the part they share has
-// real words in it: "Throw Food For Animals" and "Snipe For Animals" share
-// "___ For Animals". Shared words like "Simulator" or "Obby" don't count.
-// A game's original is the matching game that came out before it, from another
-// creator, with 1K+ playing. A copycat wave is a game with 2+ copies.
+// Two games are copies when their names only differ in one spot, the part they
+// share is what the game is about, and Roblox puts them in the same genre and
+// subgenre. "Throw Food For Animals" and "Snipe For Animals" share "___ For
+// Animals" and are both Simulation / Tycoon.
+// Sharing only the verb isn't enough: "Survive Your Ideas" (Survival) and
+// "Survive the Liminal Train" (Party & Casual) are different games, and so are
+// "Steal a Brainrot" and "Steal An Egg". Shared words like "Simulator" or "Obby"
+// don't count either.
+// A game's first is the matching game that came out before it, from another
+// creator, with 1K+ playing. That's only the oldest one we can see: the idea
+// can be older under other names. A copycat wave is a game with 2+ copies.
 
 import { daysSince, short } from './format.js';
 import { clean, stem } from './names.js';
@@ -15,6 +21,12 @@ const LATE_VPP = 1500;   // visits per current player: below this, most players 
 const MAX_GAP = 3;       // words that can differ between two matching names
 
 export const creatorKey = (g) => g.creator?.id ?? g.creator?.name ?? `g${g.id}`;
+
+/** Same Roblox genre and subgenre. Games without a genre never match. */
+export function sameGenre(a, b) {
+  const g1 = (g) => (g.g1 && g.g1 !== 'All' ? g.g1 : null);
+  return !!g1(a) && g1(a) === g1(b) && (a.g2 || '') === (b.g2 || '');
+}
 
 /** When the game first showed up on the charts, if that happened after tracking started. */
 export function firstSeen(latest, g) {
@@ -38,7 +50,9 @@ const NOISE = new Set('new upd update updated beta alpha release released event 
 const ARTS = new Set(['a', 'an', 'the', 'your', 'my']);
 const CONN = new Set('for of in on at to into vs and or with from it you me up down & + be become get go do make play is are can i we us im dont not no all every one two'.split(' '));
 // Format words: two games can share one without one copying the other.
-const GENERIC = new Set('simulator sim tycoon obby rng tower defense defence clicker incremental battleground evolution roleplay rp story horror survival game anime escape'.split(' '));
+// Genre names that have been around for years count here too ("Difficulty Chart Obby",
+// "Catalog Avatar ___"): sharing one doesn't make a game a copy of whoever we saw first.
+const GENERIC = new Set('simulator sim tycoon obby rng tower defense defence clicker incremental battleground evolution roleplay rp story horror survival game anime escape difficulty chart catalog avatar'.split(' '));
 
 /** A name as words: { k: compare key, type: content | conn | gen | num, w: as written }. */
 export function tokens(name) {
@@ -79,20 +93,20 @@ function match0(a, b) {
   let s = 0;
   while (s < n - p && a[a.length - 1 - s].k === b[b.length - 1 - s].k) s++;
   if (a.length - p - s > MAX_GAP || b.length - p - s > MAX_GAP) return null;
-  let content = 0, conn = 0, prep = 0;
-  let tailPrep = 0;
+  let content = 0, conn = 0, tailPrep = 0;
   a.forEach((t, i) => {
     if (i >= p && i < a.length - s) return;
     if (t.type === 'content') content++;
-    else if (t.type === 'conn') { conn++; if (t.k !== '·a') { prep++; if (i >= a.length - s) tailPrep++; } }
+    else if (t.type === 'conn') { conn++; if (t.k !== '·a' && i >= a.length - s) tailPrep++; }
   });
   const same = p + s === a.length && a.length === b.length;
   const gap = Math.max(a.length, b.length) - p - s;
   // One shared word plus "a" or "for" is a loose match, so it needs more:
   // the swapped part stays short ("Build a Boat For Treasure" isn't "Build a Bank"),
-  // and it either starts the same ("Steal a ___") or keeps a word like "for"
-  // ("___ For Animals"). "Catch a Monster" and "MM2 of The Monsters" don't match.
-  const loose = content === 1 && conn >= 1 && gap <= 2 && ((p > 0 && a[0].type === 'content') || prep > 0);
+  // and the shared word is the thing at the end after a word like "for"
+  // ("___ For Animals"). A shared verb at the start ("Steal a ___", "Find the ___",
+  // "Survive ___") says nothing about what the game is.
+  const loose = content === 1 && conn >= 1 && gap <= 2 && tailPrep > 0;
   const ok = content >= 2 || (same && content >= 1) || loose;
   if (!ok) return null;
   return { score: content + 0.5 * conn + (same ? 1 : 0), p, s, same, prep: tailPrep };
@@ -101,7 +115,8 @@ function match0(a, b) {
 /** The hit's name with the swapped spot as a blank: "___ For Animals", "Steal a ___". */
 export function template(hitTokens, m) {
   if (m.same) return null;
-  const w = hitTokens.map((t, i) => (i > 0 && t.k === '·a' ? t.w.toLowerCase().replace(/^an$/, 'a') : t.w));
+  // "an" right before the blank becomes "a" ("Steal a ___"); anywhere else it stays ("___ Steal an Egg").
+  const w = hitTokens.map((t, i) => (i > 0 && t.k === '·a' ? t.w.toLowerCase().replace(/^an$/, i === m.p - 1 ? 'a' : 'an') : t.w));
   return [...w.slice(0, m.p), '___', ...w.slice(hitTokens.length - m.s)].join(' ');
 }
 
@@ -133,19 +148,24 @@ export function copyGraph(latest) {
   const put = (map, k, n) => { const a = map.get(k); if (a) a.push(n); else map.set(k, [n]); };
   for (const n of nodes.values()) { put(byFirst, n.t[0].k, n); put(byLast, n.t[n.t.length - 1].k, n); }
 
+  // A name games were already using over a year ago is a format ("Hide & Seek",
+  // "Murder Mystery", "Cart Ride"), not one game's idea, so nothing copies it.
+  const oldCutoff = now - 365 * 86400000;
   for (const n of nodes.values()) {
     const seen = new Set();
-    let best = null;
+    let best = null, old = false;
     for (const o of [...(byFirst.get(n.t[0].k) || []), ...(byLast.get(n.t[n.t.length - 1].k) || [])]) {
       if (o === n || seen.has(o)) continue;
       seen.add(o);
-      if (o.late || o.ck === n.ck || o.made >= n.made || (o.g.playing || 0) < WORKING) continue;
+      if (o.late || o.ck === n.ck || o.made >= n.made || !sameGenre(o.g, n.g)) continue;
       const m = match(o.t, n.t);
       if (!m) continue;
-      // The closest match wins; on a tie, the oldest one is the original.
+      if (o.made < oldCutoff) { old = true; break; }
+      if ((o.g.playing || 0) < WORKING) continue;
+      // The closest match wins; on a tie, the oldest one is the first.
       if (!best || m.score > best.m.score || (m.score === best.m.score && o.made < best.o.made)) best = { o, m };
     }
-    if (best) { n.parent = best.o; n.m = best.m; best.o.kids.push(n); }
+    if (best && !old) { n.parent = best.o; n.m = best.m; best.o.kids.push(n); }
   }
 
   const rootOf = (id) => {
@@ -237,7 +257,7 @@ export function allWaves(latest, build = buildDays()) {
     const list = new Map();
     const tpl = new Map();
     const visit = (k, direct) => {
-      if (list.has(k.g.id) || k.ck === n.ck) return;
+      if (list.has(k.g.id) || k.ck === n.ck || !sameGenre(n.g, k.g)) return;
       const m = direct ? k.m : match(n.t, k.t);
       if (!m) return;
       list.set(k.g.id, k);

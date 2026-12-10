@@ -137,6 +137,41 @@ async function resolveTracked() {
   return [...new Set(ids)];
 }
 
+// Roblox leaves some games off every chart for logged-out visitors, even huge ones:
+// [UPD3] Anime Pixel Legends (870K playing, rated 16+) and Snipe For Animals (170K)
+// were on none of them. Rolimons lists every game with players, so any game there
+// with 1K+ playing that the charts missed gets added. Place ids are turned into
+// game ids once and remembered in state.pu.
+const EXTRA_MIN = 1000;
+async function fetchExtra(state, known) {
+  let list;
+  try { list = await getJSON('https://api.rolimons.com/games/v1/gamelist'); }
+  catch (e) { console.warn(`Rolimons game list failed, using the charts only: ${e.message}`); return []; }
+  // Biggest first, so a rate limit only ever leaves out the small ones.
+  const places = Object.entries(list.games || {})
+    .filter(([, v]) => Array.isArray(v) && (Number(v[1]) || 0) >= EXTRA_MIN)
+    .sort((a, b) => Number(b[1][1]) - Number(a[1][1]))
+    .map(([p]) => p);
+  const need = places.filter((p) => state.pu[p] == null);
+  let failed = 0;
+  for (const c of chunk(need, 5)) {
+    await Promise.all(c.map(async (p) => {
+      try {
+        const u = (await getJSON(`https://apis.roblox.com/universes/v1/places/${p}/universe`, {}, 2)).universeId;
+        if (u) state.pu[p] = u;
+      } catch { failed++; }
+    }));
+    // Rate limited: stop here. The rest get looked up next run, half an hour later.
+    if (failed) break;
+    await sleep(250);
+  }
+  const left = need.filter((p) => state.pu[p] == null).length;
+  if (left) console.warn(`Rate limited: ${left} Rolimons places left to look up next run.`);
+  const extra = [...new Set(places.map((p) => state.pu[p]).filter((u) => u && !known.has(u)))];
+  console.log(`Rolimons: ${places.length} games with ${EXTRA_MIN}+ playing, ${extra.length} not on any chart.`);
+  return extra;
+}
+
 // ---------- history ----------
 
 function updateSeries(series, slot, value, keep) {
@@ -242,8 +277,15 @@ async function main() {
 
   const exploreInfo = new Map();
   for (const s of sorts) for (const g of s.games) if (!exploreInfo.has(g.universeId)) exploreInfo.set(g.universeId, g);
-  const ids = [...new Set([...exploreInfo.keys(), ...tracked])];
-  console.log(`${sorts.length} charts, ${ids.length} unique games (${tracked.length} tracked).`);
+  // Before Rolimons was added, games off the charts weren't seen at all, so the
+  // first run can't say when they showed up. After that it can: Rolimons has every game.
+  const firstExtraRun = !state.pu;
+  const startSlot = Math.floor(new Date(state.startedAt).getTime() / HOUR);
+  state.pu ||= {};
+  for (const e of exploreInfo.values()) if (e.rootPlaceId) state.pu[e.rootPlaceId] = e.universeId;
+  const extra = await fetchExtra(state, new Set([...exploreInfo.keys(), ...tracked]));
+  const ids = [...new Set([...exploreInfo.keys(), ...tracked, ...extra])];
+  console.log(`${sorts.length} charts, ${ids.length} unique games (${tracked.length} tracked, ${extra.length} from Rolimons).`);
 
   const [details, votes, icons] = [await fetchDetails(ids), await fetchVotes(ids), await fetchIcons(ids)];
   console.log(`Details ${details.size}, votes ${votes.size}, icons ${icons.size}.`);
@@ -256,7 +298,7 @@ async function main() {
     const playing = g?.playing ?? e?.playerCount ?? 0;
     const key = String(id);
     // First hour this game showed up on the charts (older states only have the daily series to go on).
-    if (state.first[key] == null) state.first[key] = state.h[key] && state.d[key] ? state.d[key].s * 24 : nowSlot;
+    if (state.first[key] == null) state.first[key] = state.h[key] && state.d[key] ? state.d[key].s * 24 : firstExtraRun && !e ? startSlot : nowSlot;
     state.h[key] = updateSeries(state.h[key], nowSlot, playing, KEEP_HOURS);
     state.d[key] = recomputeDays(state.h[key], state.d[key]);
     state.seen[key] = nowSlot;
@@ -279,6 +321,7 @@ async function main() {
       g1: g?.genre_l1 || e?.genreL1 || null,
       g2: g?.genre_l2 || null,
       maturity: e?.contentMaturity || null,
+      charted: !!e,
       desc: (g?.description || '').slice(0, 320),
       icon: state.icons[key] || null,
       tracked: tracked.includes(id),
@@ -293,6 +336,7 @@ async function main() {
       delete state.seen[key]; delete state.h[key]; delete state.d[key]; delete state.icons[key]; delete state.first[key];
     }
   }
+  for (const [p, u] of Object.entries(state.pu)) if (state.seen[u] == null) delete state.pu[p];
   state.lastSlot = nowSlot;
 
   const hoursTracked = Math.max(1, nowSlot - Math.floor(new Date(state.startedAt).getTime() / HOUR) + 1);

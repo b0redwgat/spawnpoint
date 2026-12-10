@@ -22,7 +22,7 @@ export async function render(el) {
   el.innerHTML = html`${pageHead({
     eyebrow: 'Game Ideas',
     title: 'What to make next',
-    lede: "Ideas from the hits on the charts right now. Each one is checked against the copies already out and timed from the day you'd release, so you can see if you'd land in time.",
+    lede: "Ideas from the biggest new games right now. Each one is checked against the copies already out and timed from the day you'd release, so you can see if you'd land in time.",
   })}
     <div class="idea-bar card tight">
       <div><span class="label" style="margin:0">How long will it take you to make?</span><span class="hint" style="margin:2px 0 0;display:block">Timing is worked out from the day you'd release.</span></div>
@@ -46,7 +46,7 @@ export async function render(el) {
 
     <div class="section">
       <div class="section-head"><div><h2 class="h2">Fresh mixes</h2>
-        <p>A theme from games under 2 months old with 1K+ playing, put in a game type that's still getting new hits, where nothing on the charts has both yet.</p></div></div>
+        <p>A theme from games under 2 months old with 1K+ playing, put in a game type that's still getting new hits, where no game we track has both yet.</p></div></div>
       <div id="mixes"></div>
     </div>
 
@@ -127,7 +127,7 @@ export async function render(el) {
       parts.push(html`<details class="late-list card tight"><summary><b>Too late to copy</b> <span class="faint">${late.length} hit${late.length === 1 ? '' : 's'} you'd reach too late, or where no copy blew up</span></summary>
         ${late.map((c) => html`<a class="late-row" href="#/game/${c.hit.id}">${img(c.hit.icon)}<span class="late-name"><b>${c.hit.name}</b><span class="faint">${c.grade.why}</span></span><span class="pill down">${c.grade.v.text}</span></a>`)}</details>`);
     }
-    if (!pending && !graded.length) parts.push(empty('No hits to check', 'Nothing fresh on the charts has enough players right now.'));
+    if (!pending && !graded.length) parts.push(empty('No hits to check', 'Nothing fresh has enough players right now.'));
     const open = groupsEl.querySelector('.late-list')?.open;
     groupsEl.innerHTML = html`${parts}`.s;
     if (open) groupsEl.querySelector('.late-list')?.setAttribute('open', '');
@@ -169,7 +169,7 @@ export async function render(el) {
   };
   weakEl.innerHTML = weak.length
     ? html`<div class="card flush">${weak.map((r) => html`<div class="weak-item" data-weak="${r.g.id}"><div class="weak-body">${weakRow(r)}</div><div class="weak-ai" data-ai="${r.g.id}"></div></div>`)}</div>`.s
-    : html`<div class="card tight muted" style="font-size:14px">Nothing right now: every game on the charts with 3K+ playing comes from a verified studio, already has 3+ copies at 1K+, or is in a game type where 8+ studios have a new game at 1K+.</div>`.s;
+    : html`<div class="card tight muted" style="font-size:14px">Nothing right now: every game we track with 3K+ playing comes from a verified studio, already has 3+ copies at 1K+, or is in a game type where 8+ studios have a new game at 1K+.</div>`.s;
   addLooks(weak, (r) => {
     const body = alive && weakEl.querySelector(`[data-weak="${r.g.id}"] .weak-body`);
     if (body) body.innerHTML = weakRow(r).s;

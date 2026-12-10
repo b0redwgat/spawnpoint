@@ -27,7 +27,7 @@ export function waveCard(w) {
     <div class="wave-why">${why}</div>
     <div class="wave-tpl" title="${`What the copies kept. The blank is the part they swapped.${alt ? ` Some swapped another part: ${alt}` : ''}`}">${tpl || `“${clean(w.hit.name)}”`}</div>
     <div class="wave-hit">${img(w.hit.icon)}
-      <div style="min-width:0"><span class="wave-lbl">The original</span><span class="gname">${w.hit.name}</span>
+      <div style="min-width:0"><span class="wave-lbl" title="The oldest game in this group with 1K+ playing. The idea can be older under a different name.">Oldest one we can see</span><span class="gname">${w.hit.name}</span>
         <span class="gsub">${short(w.hit.playing)} playing · ${w.late ? 'old place, new players' : `${age(w.hit.created)} old`}${w.hit.g7 != null && w.hit.g7d >= 2 ? ` · ${growth(w.hit.g7)} ${w.hit.g7d >= 7 ? 'this week' : `in ${w.hit.g7d} days`}` : ''}</span></div></div>
     <div class="wave-nums">
       <div><b>${w.copies.length}</b><span>${w.copies.length === 1 ? 'copy' : 'copies'}</span></div>
@@ -43,7 +43,7 @@ export function waveCard(w) {
 export function copyTag(copy) {
   if (!copy) return '';
   const name = clean(copy.name) || copy.name;
-  return html` <span class="tag warn" title="${`Same name as ${name} with one part swapped. ${name} came out first and has ${short(copy.playing)} playing.`}">copy of ${name.length > 26 ? name.slice(0, 25) + '…' : name}</span>`;
+  return html` <span class="tag warn" title="${`Same name as ${name} with one part swapped, and the same Roblox genre and subgenre. ${name} came out first and has ${short(copy.playing)} playing.`}">copy of ${name.length > 26 ? name.slice(0, 25) + '…' : name}</span>`;
 }
 
 export async function render(el, parts, query) {
@@ -55,7 +55,7 @@ export async function render(el, parts, query) {
   let shown = PAGE;
 
   el.innerHTML = html`${pageHead({ eyebrow: 'Breakouts', title: 'New games pulling players', lede: 'Games from the last few weeks that already have players, and hits other games are copying.' })}
-    <div class="section-head" style="margin-bottom:12px"><div><h2 class="h2">Copycat waves</h2><p>Games with the same name as a hit but one part swapped, like Snipe For Animals and Throw Food For Animals. Each one is timed from when you'd actually come out.</p></div><a class="link-more" href="#/ideas">Still worth copying? →</a></div>
+    <div class="section-head" style="margin-bottom:12px"><div><h2 class="h2">Copycat waves</h2><p>Games named like a hit with one part swapped and the same Roblox genre and subgenre, like Shoot Arrows For Animals and Throw Food For Animals. A shared first word ("Steal a ___") isn't enough. Each one is timed from when you'd actually come out.</p></div><a class="link-more" href="#/ideas">Still worth copying? →</a></div>
     <div class="row" style="gap:10px;margin-bottom:14px;flex-wrap:wrap"><span class="muted" style="font-size:13.5px">How long you need to build it</span>
       <div class="seg" id="wbuild">${BUILD_TIMES.map(([d, l]) => html`<button data-build="${d}">${l}</button>`)}</div></div>
     <div id="waves">${loading('Loading Roblox charts…')}</div>
@@ -85,9 +85,9 @@ export async function render(el, parts, query) {
     const live = ws.filter((w) => w.stage.open);
     const late = ws.filter((w) => !w.stage.open);
     wavesEl.innerHTML = ws.length
-      ? html`${live.length ? html`<div class="waves">${live.map((w) => waveCard(w))}</div>` : html`<div class="card tight muted" style="font-size:14px">No wave on the charts has a copy with 10K+ playing that came out recently enough to catch with a ${buildLabel(build)} build. None is worth starting today.</div>`}
+      ? html`${live.length ? html`<div class="waves">${live.map((w) => waveCard(w))}</div>` : html`<div class="card tight muted" style="font-size:14px">No wave has a copy with 10K+ playing that came out recently enough to catch with a ${buildLabel(build)} build. None is worth starting today.</div>`}
         ${late.length ? html`<details class="wave-more"${live.length ? '' : ' open'}><summary>Too late or copies don't take off (${late.length})</summary><div class="waves">${late.map((w) => waveCard(w))}</div></details>` : ''}`.s
-      : html`<div class="card tight muted" style="font-size:14px">No copycat waves on the charts right now: no new hit has two or more copies yet.</div>`.s;
+      : html`<div class="card tight muted" style="font-size:14px">No copycat waves right now: no new hit has two or more copies yet.</div>`.s;
   };
   drawWaves();
   on(el, 'click', '#wbuild button', (e, b) => { build = Number(b.dataset.build); setSettings({ ideaBuild: build }); drawWaves(); });
@@ -124,7 +124,7 @@ export async function render(el, parts, query) {
       <tbody>${list.slice(0, shown).map((r, i) => { const g = r.g; return html`<tr class="click" data-id="${g.id}">
         <td class="rank">${i + 1}</td>
         <td><div class="row">${img(g.icon)}<div style="min-width:0"><span class="gname">${g.name}</span>
-          <span class="gsub">${g.creator?.name || ''}${copyTag(r.copy)}${badges(latest, g)}${r.seen ? html` <span class="tag" title="First time on the charts since tracking started">on charts ${ago(r.seen).replace(' ago', '')}</span>` : ''}</span></div></div></td>
+          <span class="gsub">${g.creator?.name || ''}${copyTag(r.copy)}${badges(latest, g)}${r.seen ? html` <span class="tag" title="When it first showed up in our data (on a Roblox chart, or 1K+ playing) since tracking started">seen ${ago(r.seen)}</span>` : ''}</span></div></div></td>
         <td class="r num"><b>${short(g.playing)}</b></td>
         <td class="r num muted">${r.start == null ? '—' : short(Math.round(r.start))}</td>
         ${has.day ? cell(r.day) : ''}${has.week ? cell(r.week) : ''}

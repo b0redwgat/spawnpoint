@@ -49,12 +49,12 @@ async function madeWhen(box, t) {
     <div class="wave-nums" style="margin:0 0 18px">
       <div><b>${inDays(7)}</b><span>made in 7 days</span></div>
       <div><b>${inDays(30)}</b><span>made in 30 days</span></div>
-      <div><b>${found.length}</b><span>found off the charts</span></div>
+      <div><b>${found.length}</b><span>found by search</span></div>
     </div>
     <div class="weeks">${weeks.map((w, i) => {
       const ago = WEEKS - 1 - i;
       const when = ago === 0 ? 'This week' : ago === 1 ? 'Last week' : `${ago} weeks ago`;
-      return html`<div class="wk" title="${`${when}: ${w.c} on the charts, ${w.f} found by search`}">
+      return html`<div class="wk" title="${`${when}: ${w.c} tracked, ${w.f} found by search`}">
         <span class="wk-n">${w.c + w.f || ''}</span>
         ${w.f ? html`<i class="f" style="height:${(w.f / max) * 80}%"></i>` : ''}
         ${w.c ? html`<i class="c" style="height:${(w.c / max) * 80}%"></i>` : ''}
@@ -132,11 +132,11 @@ export async function render(el, parts) {
       </div>
     </div>
     ${t.kind === 'keyword' ? html`<div class="section">
-      <div class="section-head"><div><h2 class="h2">When these games were made</h2><p>Games on the charts plus the ones Roblox search finds for “${t.label}”. A jump in the last week or two means studios are piling in.</p></div></div>
+      <div class="section-head"><div><h2 class="h2">When these games were made</h2><p>Games we track plus the ones Roblox search finds for “${t.label}”. A jump in the last week or two means studios are piling in.</p></div></div>
       <div class="card" id="made">${loading(`Searching Roblox for more “${t.label}” games…`)}</div>
     </div>` : ''}
     <div class="section">
-      <div class="section-head"><h2 class="h2">Games on the charts</h2></div>
+      <div class="section-head"><h2 class="h2">Games we track</h2></div>
       <div class="card flush"><div class="table-wrap"><table class="t">
         <thead><tr><th>#</th><th>Game</th><th class="r">Playing</th>${g7 ? html`<th class="r">7 days</th>` : ''}<th class="r hide-sm">Likes</th><th class="r">Made</th><th class="r hide-sm">Est. / month</th></tr></thead>
         <tbody>${t.games.map((g, i) => { const e = estimate(g); const lr = likeRatio(g); return html`<tr class="click" data-id="${g.id}">

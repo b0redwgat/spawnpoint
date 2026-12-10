@@ -7,7 +7,7 @@
 import { daysSince, short } from './format.js';
 import { clean, norm, stem } from './names.js';
 import { waves, breakouts } from './breakouts.js';
-import { BUILD_TIMES, buildLabel, buildDays, daysText, OPEN_GAP, CLOSING_GAP, BIG, GAMBLE } from './copies.js';
+import { BUILD_TIMES, buildLabel, buildDays, daysText, OPEN_GAP, CLOSING_GAP, BIG, GAMBLE, sameGenre } from './copies.js';
 import { search, getGames } from './roblox.js';
 
 export const WORKING = 1000;   // players for a game to count as getting players (blowing up is BIG, 10K)
@@ -108,12 +108,20 @@ export function fill(f, axis, word) {
 
 const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Tells whether a name copies the frame, and on which side: same action, or same subject. */
+/**
+ * Tells whether a name copies the frame.
+ * "___ For Animals" names copy by keeping what the game is for: "Snipe For Animals".
+ * "Steal an Egg" names need the verb and the thing: "Melt & Steal an Egg" copies it,
+ * "Throw An Egg Into Space" and "Steal a Brainrot" don't.
+ */
 function matcher(f) {
-  const conn = f.kind === 'art' ? '(?:a|an|the|your|my)' : reEsc(f.conn.toLowerCase());
-  const bySubject = new RegExp(`(?:^|\\s)${reEsc(norm(f.action))} ${conn} `);
-  const byVerb = new RegExp(`\\b${conn} (?:\\S+ ){0,2}${reEsc(root(head(f.subject)))}`);
-  return (name) => { const n = norm(name); return bySubject.test(n + ' ') ? 'subject' : byVerb.test(n) ? 'verb' : null; };
+  const subj = reEsc(root(head(f.subject)));
+  if (f.kind === 'for') {
+    const re = new RegExp(`\\b${reEsc(f.conn.toLowerCase())} (?:\\S+ ){0,2}${subj}`);
+    return (name) => (re.test(norm(name)) ? 'verb' : null);
+  }
+  const re = new RegExp(`(?:^|\\s)${reEsc(norm(f.action))} (?:a|an|the|your|my) (?:\\S+ ){0,2}${subj}`);
+  return (name) => (re.test(norm(name)) ? 'similar' : null);
 }
 
 /** For names with no frame: shares at least two of the hit's words (or its only word). */
@@ -218,11 +226,13 @@ export function candidates(latest) {
     ...ws.map((w) => ({ hit: w.hit, chart: w.copies })),
     ...fresh.map((r) => ({ hit: r.g, chart: [] })),
   ];
-  // Two hits with the same shape of name ("Clean The Ballpit", "Clean The Stadium") are one wave.
+  // Two hits about the same thing in the same genre ("Throw Food For Animals",
+  // "Snipe For Animals") are one wave. Sharing only the verb doesn't make them one.
   const seen = new Set();
   return out.filter((c) => {
     c.frame = frameOf(c.hit.name);
-    const k = c.frame ? `${norm(c.frame.action)}|${c.frame.conn.toLowerCase()}` : `id${c.hit.id}`;
+    const f = c.frame;
+    const k = f ? `${f.kind === 'art' ? norm(f.action) : 'for'}|${root(head(f.subject))}|${c.hit.g1}|${c.hit.g2 || ''}` : `id${c.hit.id}`;
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
@@ -256,13 +266,13 @@ async function cachedSearch(q, pages = 1) {
 }
 
 const det = new Map();
-try { for (const [k, v] of Object.entries(JSON.parse(sessionStorage.getItem('sp:gd') || '{}'))) det.set(Number(k), v); } catch { /* ignore */ }
+try { for (const [k, v] of Object.entries(JSON.parse(sessionStorage.getItem('sp:gd2') || '{}'))) det.set(Number(k), v); } catch { /* ignore */ }
 async function details(ids) {
   const need = ids.filter((id) => !det.has(id));
   if (need.length) {
     const d = await limited(() => getGames(need)).catch(() => []);
-    for (const x of d) det.set(x.id, { created: x.created, creator: x.creator?.name || null, creatorId: x.creator?.id ?? null, playing: x.playing || 0 });
-    try { sessionStorage.setItem('sp:gd', JSON.stringify(Object.fromEntries(det))); } catch { /* full */ }
+    for (const x of d) det.set(x.id, { created: x.created, creator: x.creator?.name || null, creatorId: x.creator?.id ?? null, playing: x.playing || 0, g1: x.genre_l1 || null, g2: x.genre_l2 || '' });
+    try { sessionStorage.setItem('sp:gd2', JSON.stringify(Object.fromEntries(det))); } catch { /* full */ }
   }
 }
 
@@ -275,7 +285,7 @@ export async function findCopies(cand, latest) {
   const since = Math.max(hit.created ? new Date(hit.created).getTime() : 0, Date.now() - WINDOW * 86400000);
   const match = frame ? matcher(frame) : looseMatcher(hit);
   const pool = new Map();
-  const fromChart = (g, axis) => pool.set(g.id, { id: g.id, name: g.name, playing: g.playing || 0, created: g.created, creator: g.creator?.name || null, creatorId: g.creator?.id ?? null, icon: g.icon, axis });
+  const fromChart = (g, axis) => pool.set(g.id, { id: g.id, name: g.name, playing: g.playing || 0, created: g.created, creator: g.creator?.name || null, creatorId: g.creator?.id ?? null, icon: g.icon, g1: g.g1, g2: g.g2, axis });
   for (const g of latest.games) { if (g.id === hit.id) continue; const axis = match(g.name); if (axis) fromChart(g, axis); }
   for (const g of cand.chart) if (!pool.has(g.id)) fromChart(g, 'similar');
 
@@ -293,8 +303,10 @@ export async function findCopies(cand, latest) {
   const copies = [];
   for (const g of pool.values()) {
     const d = g.created ? null : det.get(g.id);
-    if (d) Object.assign(g, { created: d.created, creator: d.creator, creatorId: d.creatorId, playing: Math.max(g.playing, d.playing) });
+    if (d) Object.assign(g, { created: d.created, creator: d.creator, creatorId: d.creatorId, playing: Math.max(g.playing, d.playing), g1: d.g1, g2: d.g2 });
     if (!g.created || new Date(g.created).getTime() <= since || sameCreator(g, hit)) continue;
+    // A different Roblox genre means a different game, whatever the name says.
+    if (!sameGenre(g, hit)) continue;
     copies.push(g);
   }
   return { copies: copies.sort((a, b) => b.playing - a.playing), searched: res.some(Boolean) };
@@ -337,7 +349,7 @@ export function grade(hit, copies, build) {
   // A copy that already blew up is the clock, however few copies there are.
   if (list.length < 3 && !big.length) {
     v = VERDICTS.first;
-    why = list.length ? `Only ${copiesWord(list.length)} from other studios so far.` : 'No other studio has copied it yet.';
+    why = list.length ? `Only ${copiesWord(list.length)} from other studios found.` : 'No copies from other studios found on the charts or in Roblox search.';
     lines.push(why);
     if (hitDays != null) lines.push(hitDays <= 90 ? `It came out ${days(hitDays)} and has ${short(hit.playing)} playing.` : `Its place is ${Math.floor(hitDays / 30)} months old. It has ${short(hit.playing)} playing now.`);
     if (working.length) lines.push(`${quote(working[0].name)} already copied it and has ${short(working[0].playing)} playing.`);
@@ -351,7 +363,7 @@ export function grade(hit, copies, build) {
       why = `None of the ${list.length} copies has 10K playing. The biggest, ${quote(best.name)}, has ${short(best.playing)}.`;
     } else {
       v = VERDICTS.dud;
-      why = `None of the ${list.length} copies has 1K playing. Players are sticking with the original.`;
+      why = `None of the ${list.length} copies has 1K playing.`;
     }
     lines.push(why);
     if (v === VERDICTS.early) lines.push(`The biggest so far, ${quote(best.name)}, came out ${days(best.d)} and has ${short(best.playing)} playing.`);
@@ -382,10 +394,10 @@ export function grade(hit, copies, build) {
             : `${quote(newest.name)} came out ${days(newest.d)} and has ${short(newest.playing)} playing. ${land}.`;
   }
 
-  // The original losing players drags every copy down with it.
+  // The big game losing players drags every copy down with it.
   if (hit.g7 != null && hit.g7d >= 3) {
     if (hit.g7 <= -0.3 && v.group === 'now') v = VERDICTS.hurry;
-    lines.push(`The original is ${hit.g7 >= 0 ? 'up' : 'down'} ${Math.round(Math.abs(hit.g7) * 100)}% ${hit.g7d >= 7 ? 'this week' : `in ${hit.g7d} days`}.`);
+    lines.push(`${quote(hit.name)} is ${hit.g7 >= 0 ? 'up' : 'down'} ${Math.round(Math.abs(hit.g7) * 100)}% ${hit.g7d >= 7 ? 'this week' : `in ${hit.g7d} days`}.`);
   }
   return { v, why, lines, list, working, big, recent, recentWorking, newest, first, weeks, gap };
 }
@@ -578,9 +590,12 @@ export function relate(idea, { themes, formats, graded }) {
   for (const c of graded) {
     if (!c.frame || !c.grade) continue;
     const f = c.frame;
-    // Same shape: "Dig For Dinos" rides "Throw Food For Animals"; "Steal A Monkey" rides "Steal An Egg".
-    const shape = fi && fi.kind === f.kind && (f.kind === 'for' ? frameClass(fi) === frameClass(f) : norm(fi.action) === norm(f.action));
-    if (!shape && !words.has(stem(head(f.subject)))) continue;
+    // Same shape: "Dig For Dinos" rides "Throw Food For Animals". Only the verb
+    // matching ("Steal A Monkey" and "Steal An Egg") isn't the same game.
+    const shape = fi && f.kind === 'for' && fi.kind === 'for' && frameClass(fi) === frameClass(f);
+    // Same thing it's about, and for "Steal an Egg" names the same verb too.
+    const about = words.has(stem(head(f.subject))) && (f.kind === 'for' || words.has(stem(norm(f.action).split(' ')[0])));
+    if (!shape && !about) continue;
     const g = c.grade.v.group;
     const text = `${shape ? 'Same shape as ' : ''}${quote(c.hit.name)}${shape ? ':' : ' copies:'} ${c.grade.v.text.toLowerCase()}${g === 'soon' ? ', so only if you finish fast' : ''}`;
     (g === 'late' ? bad : g === 'soon' ? warn : good).push(text);

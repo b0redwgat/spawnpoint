@@ -16,7 +16,7 @@ export async function render(el, parts, query) {
   let kind = pick(['keywords', 'genres'], query.get('view'), sessionStorage.getItem('sp:find-kind'));
   let filter = '';
 
-  el.innerHTML = html`${pageHead({ eyebrow: 'Trend Finder', title: 'Game types on the charts', lede: 'Every game on the Roblox charts, grouped by the words in their names and by genre.' })}
+  el.innerHTML = html`${pageHead({ eyebrow: 'Trend Finder', title: 'Game types on the charts', lede: 'Every game on the Roblox charts plus every game with 1K+ playing they leave out, grouped by the words in their names and by genre.' })}
     <div class="spread wrap-ok" style="margin-bottom:16px;flex-wrap:wrap">
       <div class="row wrap-ok">
         <div class="seg" id="modes">${MODES.map((m) => html`<button data-mode="${m.id}">${m.label}</button>`)}</div>
