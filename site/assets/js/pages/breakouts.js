@@ -46,6 +46,16 @@ export function copyTag(copy) {
   return html` <span class="tag warn" title="${`Same name as ${name} with one part swapped, and the same Roblox genre and subgenre. ${name} came out first and has ${short(copy.playing)} playing.`}">copy of ${name.length > 26 ? name.slice(0, 25) + '…' : name}</span>`;
 }
 
+/** A game whose place is older than two weeks but that only took off this week. */
+export const lateRiser = (r) => !!r.rose && !r.late && (r.age == null || r.age > 14);
+
+export const roseTitle = (g) => `The place was made ${age(g.created)} ago, but players grew ${growth(g.g7)} in ${g.g7d} days (last 24 hours against the daily average then), so it only took off now.`;
+
+export function roseTag(r) {
+  if (!lateRiser(r)) return '';
+  return html` <span class="tag accent" title="${roseTitle(r.g)}">took off this week</span>`;
+}
+
 export async function render(el, parts, query) {
   const ageQ = Number(query.get('age'));
   let maxAge = AGES.some(([d]) => d === ageQ) ? ageQ : Number(sessionStorage.getItem('sp:bo-age2')) || 30;
@@ -54,7 +64,7 @@ export async function render(el, parts, query) {
   let hideCopies = sessionStorage.getItem('sp:bo-copies') === 'hide';
   let shown = PAGE;
 
-  el.innerHTML = html`${pageHead({ eyebrow: 'Breakouts', title: 'New games pulling players', lede: 'Games from the last few weeks that already have players, and hits other games are copying.' })}
+  el.innerHTML = html`${pageHead({ eyebrow: 'Breakouts', title: 'New games pulling players', lede: 'Games from the last few weeks, or that only took off this week, that already have players, and hits other games are copying.' })}
     <div class="section-head" style="margin-bottom:12px"><div><h2 class="h2">Copycat waves</h2><p>Games named like a hit with one part swapped and the same Roblox genre and subgenre, like Shoot Arrows For Animals and Throw Food For Animals. A shared first word ("Steal a ___") isn't enough. Each one is timed from when you'd actually come out.</p></div><a class="link-more" href="#/ideas">Still worth copying? →</a></div>
     <div class="row" style="gap:10px;margin-bottom:14px;flex-wrap:wrap"><span class="muted" style="font-size:13.5px">How long you need to build it</span>
       <div class="seg" id="wbuild">${BUILD_TIMES.map(([d, l]) => html`<button data-build="${d}">${l}</button>`)}</div></div>
@@ -111,12 +121,12 @@ export async function render(el, parts, query) {
     el.querySelectorAll('#ages button').forEach((b) => b.classList.toggle('on', Number(b.dataset.age) === maxAge));
     el.querySelectorAll('#copies button').forEach((b) => b.classList.toggle('on', (b.dataset.copies === 'hide') === hideCopies));
     const copies = all.filter((r) => r.copy).length;
-    el.querySelector('#rise-sub').textContent = `Made in the last ${AGES.find(([d]) => d === maxAge)[1]}, 500+ playing right now. ${copies} of ${all.length} copy an older game.`;
+    el.querySelector('#rise-sub').textContent = `Made in the last ${AGES.find(([d]) => d === maxAge)[1]}, or took off this week (5x+ players) whenever it was made. 500+ playing right now. ${copies} of ${all.length} copy an older game.`;
     el.querySelector('#explain').innerHTML = hours >= 26 ? ''
       : notice(`Up today and Up this week need a day of hourly data${hours ? ` (there's ${hours} hour${hours === 1 ? '' : 's'} so far)` : ''}. Until then, Fastest start is players per day since the game came out.`).s;
 
     const list = sortBreakouts(rows, sort);
-    if (!list.length) { tableEl.innerHTML = empty('Nothing here yet', 'No game this young has 500+ players on the charts right now. Try a longer age.').s; return; }
+    if (!list.length) { tableEl.innerHTML = empty('Nothing here yet', 'No game this young has 500+ players right now. Try a longer age.').s; return; }
     const spark = list.some((r) => r.g.spark?.length >= 2);
     const cell = (v) => html`<td class="r">${v != null ? growthPill(v) : html`<span class="faint">—</span>`}</td>`;
     tableEl.innerHTML = html`<div class="table-wrap"><table class="t">
@@ -124,7 +134,7 @@ export async function render(el, parts, query) {
       <tbody>${list.slice(0, shown).map((r, i) => { const g = r.g; return html`<tr class="click" data-id="${g.id}">
         <td class="rank">${i + 1}</td>
         <td><div class="row">${img(g.icon)}<div style="min-width:0"><span class="gname">${g.name}</span>
-          <span class="gsub">${g.creator?.name || ''}${copyTag(r.copy)}${badges(latest, g)}${r.seen ? html` <span class="tag" title="When it first showed up in our data (on a Roblox chart, or 1K+ playing) since tracking started">seen ${ago(r.seen)}</span>` : ''}</span></div></div></td>
+          <span class="gsub">${g.creator?.name || ''}${copyTag(r.copy)}${roseTag(r)}${badges(latest, g)}${r.seen && !lateRiser(r) ? html` <span class="tag" title="When it first showed up in our data (on a Roblox chart, or 1K+ playing) since tracking started">seen ${ago(r.seen)}</span>` : ''}</span></div></div></td>
         <td class="r num"><b>${short(g.playing)}</b></td>
         <td class="r num muted">${r.start == null ? '—' : short(Math.round(r.start))}</td>
         ${has.day ? cell(r.day) : ''}${has.week ? cell(r.week) : ''}

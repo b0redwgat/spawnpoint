@@ -7,7 +7,7 @@ import { img, gameTile, loading, dataBadge, growthPill, icon } from '../lib/ui.j
 import { myGames } from '../lib/mine.js';
 import { sparkline } from '../lib/charts.js';
 import { clean } from '../lib/names.js';
-import { waveCard, copyTag } from './breakouts.js';
+import { waveCard, copyTag, lateRiser } from './breakouts.js';
 import { buildLabel } from '../lib/copies.js';
 
 export async function render(el) {
@@ -67,22 +67,22 @@ export async function render(el) {
     ? html`<div class="waves">${ws.slice(0, 3).map((w) => waveCard(w))}</div>`
     : html`<div class="card tight muted" style="font-size:14px">${all.length ? `No wave has a copy with 10K+ playing that came out recently enough to catch with a ${buildLabel(all[0].stage.build)} build, so none is worth starting today.` : 'No copycat waves on the charts right now.'} <a class="link-more" href="#/breakouts">See the waves →</a></div>`;
 
-  // New and rising: games under a month old, by growth once there is history.
+  // New and rising: games under a month old or that took off this week, by growth once there is history.
   const sort = defaultBreakoutSort(latest);
   const rising = sortBreakouts(breakouts(latest, { maxAge: 30, minPlaying: 500 }), sort).slice(0, 8);
-  el.querySelector('#rise-sub').textContent = sort === 'week' ? 'Under a month old, by growth this week.'
-    : sort === 'day' ? 'Under a month old, by growth in the last 24 hours.'
-    : 'Under a month old, by players per day since launch.';
+  el.querySelector('#rise-sub').textContent = sort === 'week' ? 'Under a month old or took off this week, by growth this week.'
+    : sort === 'day' ? 'Under a month old or took off this week, by growth in the last 24 hours.'
+    : 'Under a month old or took off this week, by players per day since launch.';
   el.querySelector('#rising').innerHTML = rising.length ? html`${rising.map((r, i) => {
     const g = r.g;
     const delta = sort === 'week' ? r.week : sort === 'day' ? r.day : null;
     return html`<a class="mover" href="#/game/${g.id}">
       <span class="faint mono" style="width:18px;font-size:12px">${i + 1}</span>${img(g.icon)}
-      <span class="grow"><b>${g.name}</b><span>${short(g.playing)} playing · ${r.late ? 'old place, new players' : `${age(g.created)} old`}${copyTag(r.copy)}</span></span>
+      <span class="grow"><b>${g.name}</b><span>${short(g.playing)} playing · ${r.late ? 'old place, new players' : lateRiser(r) ? 'took off this week' : `${age(g.created)} old`}${copyTag(r.copy)}</span></span>
       ${g.spark?.length >= 2 ? html`<span class="hide-sm">${raw(sparkline(g.spark, { w: 70, h: 24 }))}</span>` : ''}
       ${delta != null ? html`<span class="delta ${delta >= 0 ? 'up' : 'down'}">${growth(delta)}</span>` : ''}
     </a>`;
-  })}` : html`<p class="muted" style="padding:12px;margin:0">No game under a month old has 500+ players on the charts right now.</p>`;
+  })}` : html`<p class="muted" style="padding:12px;margin:0">No game under a month old has 500+ players right now.</p>`;
 
   const tr = allTrends(latest);
   const hot = sortTrends(tr.keywords, 'fastest').slice(0, 8);

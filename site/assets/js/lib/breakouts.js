@@ -10,10 +10,23 @@ export { waves, allWaves, copyOf } from './copies.js';
 /** Hours of hourly history behind the data, 0 when it was loaded live. */
 export const historyHours = (latest) => (latest.source === 'github' ? latest.hoursTracked || 0 : 0);
 
+/** How many times over a game's players have to grow in a week to count as taking off. */
+export const RISE = 5;
+
 /**
- * Games made in the last `maxAge` days, plus games in old places that only just
+ * A game that took off this week, whenever its place was made: its last 24 hours
+ * average 5x+ the daily average from about a week ago. Daily averages, because
+ * games with players in one time zone swing 5-10x between day and night.
+ * (Anime Pixel Legends: place made 35 days ago, 10K playing a week ago, 836K now.)
+ */
+export const tookOffThisWeek = (g) => g.g7 != null && g.g7d >= 5 && g.g7 >= RISE - 1;
+
+/**
+ * Games made in the last `maxAge` days, plus games that took off this week
+ * whenever their place was made, plus games in old places that only just
  * took off (most of their visits are recent).
- * Each row: { g, age, late, seen, week, day, start, copy }
+ * Each row: { g, age, late, rose, seen, week, day, start, copy }
+ *   rose:  it took off this week (tookOffThisWeek)
  *   start: players per day since it came out
  *   copy:  the game it copies, if it does
  */
@@ -24,9 +37,10 @@ export function breakouts(latest, { maxAge = 30, minPlaying = 500 } = {}) {
     if (!g.name || (g.playing || 0) < minPlaying) continue;
     const age = daysSince(g.created);
     const late = tookOffLate(g);
-    if (!late && (age == null || age > maxAge)) continue;
+    const rose = tookOffThisWeek(g);
+    if (!late && !rose && (age == null || age > maxAge)) continue;
     out.push({
-      g, age, late,
+      g, age, late, rose,
       seen: firstSeen(latest, g),
       week: g.g7 != null && g.g7d >= 2 ? g.g7 : null,
       day: g.g24 ?? null,
