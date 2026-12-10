@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 20
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
 
@@ -49,7 +49,20 @@ jobs:
         with:
           path: site
 
+      # GitHub sometimes can't find the bundle it was just handed ("No artifacts named
+      # github-pages were found"). A failed deploy loses that hour's history point,
+      # because the next run starts from the last deployed state.json. A minute later
+      # it can find it, so try once more before giving up.
       - id: deploy
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+
+      - name: Wait before retrying the deploy
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+
+      - id: deploy_retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
       # GitHub pauses scheduled workflows in repos with no activity for 60 days.
